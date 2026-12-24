@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "trycore",
+  "version": "${version}",
+  "name": "TryCore",
+  "description": "Client-Mod für trycity.net: Nachrichten-Fenster und Preis-Tooltips.",
+  "environment": "client",
+  "entrypoints": { "client": ["net.trycore.TryCore"] },
+  "depends": { "fabricloader": ">=0.20.1", "minecraft": "~26.1", "java": ">=25", "fabric-api": "*" }
+}
