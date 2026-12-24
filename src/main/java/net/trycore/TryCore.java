@@ -82,13 +82,14 @@ public class TryCore implements ClientModInitializer {
     private static final int WHITE = 0xFFEEEEEE, GRAY = 0xFF9A9AA5, GOLD = 0xFFFFC233,
             GREEN = 0xFF55F555, RED = 0xFFFF5555, AQUA = 0xFF45D8FF, PURPLE = 0xFF9B4DDB;
 
-    /** Eigenes Fenster auf der Seite gegenüber der Maus. */
+    /** Eigenes Fenster, immer links. */
     private static void drawPanel(GuiGraphicsExtractor g, int screenW, int screenH, int mouseX, String name,
                                   String id, Prices.Price price, List<Prices.Point> points) {
         Font font = Minecraft.getInstance().font;
-        int w = 190, h = 200;
-        float scale = Math.min(1f, Math.min((screenH - 8f) / h, (screenW / 2f - 8f) / w));
-        float x = mouseX > screenW / 2 ? 4 : screenW - w * scale - 4;
+        int w = 200, h = 200;
+        // Platz links neben dem Inventar (176 breit), damit nichts verdeckt wird
+        float scale = Math.min(1f, Math.min((screenH - 8f) / h, Math.max(0.5f, ((screenW - 176) / 2f - 8f) / w)));
+        float x = 4;
         float y = Math.max(4, (screenH - h * scale) / 2);
 
         g.nextStratum();
@@ -118,8 +119,8 @@ public class TryCore implements ClientModInitializer {
 
         g.text(font, "◆ TryCore ◆", 10, 27, AQUA);
         g.text(font, "Sell:", 10, 39, WHITE);
-        g.text(font, "$" + money(price.now()), 38, 39, GOLD);
-        drawChange(g, font, price.previous(), price.now(), 44 + font.width("$" + money(price.now())), 39);
+        g.text(font, "$" + compact(price.now()), 40, 39, GOLD);
+        drawChange(g, font, price.previous(), price.now(), 46 + font.width("$" + compact(price.now())), 39);
         divider(g, w, 50);
 
         // Überschrift mit Balken-Symbol
@@ -132,8 +133,8 @@ public class TryCore implements ClientModInitializer {
         if (!points.isEmpty()) {
             double min = points.stream().mapToDouble(Prices.Point::price).min().orElse(0);
             double max = points.stream().mapToDouble(Prices.Point::price).max().orElse(0);
-            g.text(font, "▲ Hoch $" + money(max), 10, 128, GREEN);
-            String low = "▼ Tief $" + money(min);
+            g.text(font, "▲ Hoch $" + compact(max), 10, 128, GREEN);
+            String low = "▼ Tief $" + compact(min);
             g.text(font, low, w - 10 - font.width(low), 128, RED);
         }
         divider(g, w, 140);
@@ -144,19 +145,28 @@ public class TryCore implements ClientModInitializer {
         for (int i = points.size() - 1; i >= Math.max(1, points.size() - 3); i--) {
             Prices.Point point = points.get(i);
             g.text(font, when.format(Instant.ofEpochMilli(point.time())), 10, row, GRAY);
-            g.text(font, "$" + money(point.price()), 76, row, WHITE);
-            drawChange(g, font, points.get(i - 1).price(), point.price(), 134, row);
+            // Preis und Prozent rechtsbündig in eigenen Spalten
+            String value = "$" + compact(point.price());
+            g.text(font, value, 132 - font.width(value), row, WHITE);
+            drawChange(g, font, points.get(i - 1).price(), point.price(), 138, row);
             row += 11;
         }
         divider(g, w, 180);
         g.text(font, "TC", 10, 186, AQUA);
         g.pose().pushMatrix();
         g.pose().translate(28, 187);
-        g.pose().scale(Math.min(0.8f, 152f / font.width(id)), 0.8f);
+        g.pose().scale(Math.min(0.8f, 162f / font.width(id)), 0.8f);
         g.text(font, id, 0, 0, GRAY);
         g.pose().popMatrix();
 
         g.pose().popMatrix();
+    }
+
+    /** Große Zahlen kürzen, damit nichts überlappt: 143,62k, 1,25M. */
+    private static String compact(double value) {
+        if (value >= 1_000_000) return money(value / 1_000_000) + "M";
+        if (value >= 10_000) return money(value / 1_000) + "k";
+        return money(value);
     }
 
     private static void divider(GuiGraphicsExtractor g, int w, int y) {
@@ -256,7 +266,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.4.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.4.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
