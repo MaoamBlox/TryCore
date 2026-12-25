@@ -461,7 +461,8 @@ public class TryCore implements ClientModInitializer {
         }
 
         void drawExtras(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-            float scale = Math.min(1f, Math.min((width - 8f) / PW, (height - 8f) / PH));
+            // Gewählte Fenstergröße, aber nie größer als der Bildschirm
+            float scale = Math.min(settings.menuSize / 100f, Math.min((width - 8f) / PW, (height - 8f) / PH));
             float ox = (width - PW * scale) / 2, oy = (height - PH * scale) / 2;
             mx = (mouseX - ox) / scale;
             my = (mouseY - oy) / scale;
@@ -1013,6 +1014,7 @@ public class TryCore implements ClientModInitializer {
         int size = 100;
         double posX = -1;
         double posY = -1;
+        int menuSize = 100;
         boolean totemLock = true;
         boolean popParticles = true;
         boolean popSelf = false;
@@ -1107,7 +1109,8 @@ public class TryCore implements ClientModInitializer {
         }
 
         void drawMenu(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-            float scale = Math.min(1f, Math.min((width - 8f) / PW, (height - 8f) / PH));
+            // Gewählte Fenstergröße, aber nie größer als der Bildschirm
+            float scale = Math.min(settings.menuSize / 100f, Math.min((width - 8f) / PW, (height - 8f) / PH));
             float ox = (width - PW * scale) / 2, oy = (height - PH * scale) / 2;
             mx = (mouseX - ox) / scale;
             my = (mouseY - oy) / scale;
@@ -1140,6 +1143,22 @@ public class TryCore implements ClientModInitializer {
             // Kopfzeile
             gear(g, 26, 21);
             text(g, t("Einstellungen", "Settings"), 48, 15, 1.6f, TEXT);
+            // Größe des Fensters ändern
+            if (card(g, 222, 11, 20, 20, t("Dieses Fenster kleiner machen", "Make this window smaller"))) {
+                // von der sichtbaren Größe aus, damit jeder Klick etwas ändert
+                settings.menuSize = Math.max(50, Math.min(settings.menuSize, visibleSize()) - 10);
+                settings.save();
+            }
+            g.text(font, "-", 232 - font.width("-") / 2, 17, TEXT);
+            String size = Math.min(settings.menuSize, visibleSize()) + " %";
+            g.text(font, size, 268 - font.width(size) / 2, 17, TEXT);
+            if (card(g, 294, 11, 20, 20, t("Dieses Fenster größer machen", "Make this window larger"),
+                    t("Höchstens so groß wie der Bildschirm.", "At most as large as the screen."))) {
+                settings.menuSize = Math.min(150, settings.menuSize + 10);
+                settings.save();
+            }
+            g.text(font, "+", 304 - font.width("+") / 2, 17, TEXT);
+
             boolean overX = over(PW - 34, 8, 26, 26);
             for (int i = -8; i <= 8; i++) {
                 int color = overX ? 0xFFFF77FF : BRIGHT;
@@ -1281,6 +1300,11 @@ public class TryCore implements ClientModInitializer {
         }
 
         // ---------- Bausteine ----------
+
+        /** Größte Fenstergröße in Prozent, die auf den Bildschirm passt. */
+        private int visibleSize() {
+            return (int) (Math.min((width - 8f) / PW, (height - 8f) / PH) * 100);
+        }
 
         private boolean over(int x, int y, int w, int h) {
             return mx >= x && mx < x + w && my >= y && my < y + h;
@@ -1541,7 +1565,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.13.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.14.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -1608,7 +1632,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.13.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.14.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
