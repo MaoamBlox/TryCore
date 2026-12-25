@@ -1675,6 +1675,22 @@ public class TryCore implements ClientModInitializer {
 
     private static final List<Hit> hits = new ArrayList<>();
 
+    /** Merkt sich, wo in einer Zeile Zeichen mit TPA-Befehl stehen. */
+    private static void addHits(Font font, FormattedCharSequence row, float startX, float y, float scale) {
+        int[] offset = {0};
+        row.accept((index, style, codepoint) -> {
+            int width = font.width(FormattedCharSequence.codepoint(codepoint, style));
+            if (width > 0 && style.getClickEvent() instanceof ClickEvent.RunCommand run) {
+                String command = run.command().startsWith("/") ? run.command().substring(1) : run.command();
+                if (command.toLowerCase(Locale.ROOT).startsWith("tp")) {
+                    hits.add(new Hit(startX + offset[0] * scale, y - scale, width * scale, 11 * scale, command));
+                }
+            }
+            offset[0] += width;
+            return true;
+        });
+    }
+
     /** Klick bei geöffnetem Chat: führt den Befehl des Knopfs aus. */
     private static boolean clickPrivate(double mouseX, double mouseY) {
         LocalPlayer player = Minecraft.getInstance().player;
@@ -1726,16 +1742,13 @@ public class TryCore implements ClientModInitializer {
         if (settings.chatX < 0) scale = Math.min(scale, Math.max(0.5f, (screenW - 336f) / width));
 
         Font font = client.font;
-        List<Object> rows = new ArrayList<>(); // Textzeile oder Liste von Knöpfen
+        List<FormattedCharSequence> rows = new ArrayList<>();
         for (Line line : privateLines) {
             if (!open && now - line.time() > 60_000) continue;
             Component text = settings.chatTimes
                     ? Component.literal("§8[" + line.clock() + "] §r").append(line.text())
                     : line.text();
             rows.addAll(font.split(text, width - 8));
-            // TPA-Knöpfe sind 60 Sekunden gültig und nur bei offenem Chat anklickbar
-            List<Action> buttons = actions(line.text());
-            if (open && !buttons.isEmpty() && now - line.time() < 60_000) rows.add(buttons);
         }
         if (preview && rows.isEmpty()) {
             rows.addAll(font.split(Component.literal("§9MSG §bSteve §7» §f" + t("Hallo!", "Hi!")), width - 8));
@@ -1748,7 +1761,7 @@ public class TryCore implements ClientModInitializer {
         if (rows.size() > max) rows = rows.subList(rows.size() - max, rows.size());
 
         int height = 16;
-        for (Object row : rows) height += row instanceof List ? 15 : 10;
+        height += rows.size() * 10;
         float w = width * scale, h = height * scale;
         float x = settings.chatX < 0 ? 332 : (float) (settings.chatX * screenW);
         // Die Position merkt sich die Unterkante, damit neue Zeilen nach oben wachsen
@@ -1767,25 +1780,11 @@ public class TryCore implements ClientModInitializer {
         g.fill(0, 0, width, 1, 0xFF9B5CF0);
         g.text(font, t("Privat: MSG & TPA", "Private: MSG & TPA"), 4, 3, 0xFF9B5CF0);
         int rowY = 14;
-        for (Object row : rows) {
-            if (row instanceof FormattedCharSequence sequence) {
-                g.text(font, sequence, 4, rowY, 0xFFFFFFFF);
-                rowY += 10;
-            } else {
-                int buttonX = 4;
-                for (Object entry : (List<?>) row) {
-                    Action action = (Action) entry;
-                    int buttonW = font.width(action.label()) + 10;
-                    PopScreen.box(g, buttonX, rowY, buttonW, 13, 0xE0211C2B, 0xFF9B5CF0);
-                    g.text(font, action.label(), buttonX + 5, rowY + 3, 0xFFFFFFFF);
-                    if (!preview) {
-                        hits.add(new Hit(x + buttonX * scale, y + rowY * scale,
-                                buttonW * scale, 13 * scale, action.command()));
-                    }
-                    buttonX += buttonW + 4;
-                }
-                rowY += 15;
-            }
+        for (FormattedCharSequence row : rows) {
+            g.text(font, row, 4, rowY, 0xFFFFFFFF);
+            // Die Knöpfe stehen im Text des Servers; bei offenem Chat sind sie anklickbar
+            if (open && !preview) addHits(font, row, x + 4 * scale, y + rowY * scale, scale);
+            rowY += 10;
         }
         g.pose().popMatrix();
     }
@@ -2161,7 +2160,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.17.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.17.2 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2228,7 +2227,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.17.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.17.2 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
