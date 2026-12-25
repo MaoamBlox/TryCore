@@ -17,6 +17,13 @@ public final class Messages {
         }
     }
 
+    static void add(String name, String text, boolean own) {
+        List<String> chat = CHATS.computeIfAbsent(name, k -> new ArrayList<>());
+        chat.add((own ? TryCore.t("Du: ", "You: ") : name + ": ") + text);
+        if (chat.size() > 100) chat.removeFirst();
+        version++;
+    }
+
     private static boolean match(List<String> patterns, String line, boolean own) {
         for (String p : patterns) {
             Matcher m = Pattern.compile(p).matcher(line);

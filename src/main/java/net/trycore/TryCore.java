@@ -4,6 +4,11 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
 import java.util.regex.Pattern;
+import java.util.regex.Matcher;
+import java.util.Optional;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -103,9 +108,10 @@ public class TryCore implements ClientModInitializer {
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
             if (overlay) return true;
             String plain = message.getString().replaceAll("§.", "");
-            Messages.handle(plain);
+            boolean msg = onTryCity() && readServerMsg(plain);
+            if (!msg) Messages.handle(plain);
             // TPAs und private Nachrichten kommen in den extra Chat statt in den normalen
-            if (settings.chatSplit && onTryCity() && isPrivate(plain)) {
+            if (settings.chatSplit && onTryCity() && (msg || isPrivate(plain) || !actions(message).isEmpty())) {
                 addPrivate(message);
                 return false;
             }
@@ -139,6 +145,10 @@ public class TryCore implements ClientModInitializer {
 
         ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
             if (screen instanceof AbstractContainerScreen<?> inventory) guardInventory(inventory);
+            if (screen instanceof ChatScreen) {
+                ScreenMouseEvents.allowMouseClick(screen).register((s, event) ->
+                        !(event.button() == 0 && clickPrivate(event.x(), event.y())));
+            }
             ScreenEvents.beforeExtract(screen).register((s, graphics, mouseX, mouseY, tick) -> hovered = null);
             ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, tick) -> {
                 // Vorschau im Pop-Menü
@@ -1061,6 +1071,7 @@ public class TryCore implements ClientModInitializer {
         boolean armorWarn = true;
         int armorPercent = 10;
         boolean chatSplit = true;
+        String msgBadge = "";
         boolean chatTimes = true;
         int chatSize = 100;
         double chatX = -1;
@@ -1386,7 +1397,7 @@ public class TryCore implements ClientModInitializer {
             if (tile(g, 8, rowY(0), 360, item(Items.WRITABLE_BOOK), t("Privater Chat", "Private chat"),
                     t("MSGs und TPAs rechts extra anzeigen", "Show MSGs and TPAs separately"), settings.chatSplit,
                     t("Sie verschwinden aus dem normalen Chat.", "They are removed from the normal chat."),
-                    t("Zum Annehmen /tpaccept eintippen.", "Type /tpaccept to accept."))) {
+                    t("TPA-Knöpfe: Chat öffnen und anklicken.", "TPA buttons: open chat and click."))) {
                 settings.chatSplit = !settings.chatSplit;
                 settings.save();
             }
@@ -1601,12 +1612,80 @@ public class TryCore implements ClientModInitializer {
             Pattern.compile("^(Von|An|From|To) [.*]?\\w{1,16}\\s*[:»].*"),
             Pattern.compile("^[.*]?\\w{1,16} (whispers to you|flüstert dir zu).*"),
             Pattern.compile("^(You whisper to|Du flüsterst) .*"),
-            Pattern.compile("^\\s*\\[?TPA\\]?\\s*[|:»➜].*", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("^\\W{0,4}TPA\\]?\\s*[|:»➜].*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL),
             Pattern.compile(".*(/tpaccept|/tpdeny|/tpacancel|/tpyes|/tpno).*", Pattern.CASE_INSENSITIVE),
             Pattern.compile(".*(teleport(ations|ier)?[ -]?(anfrage|request)|tpa[ -]?(anfrage|request)).*",
                     Pattern.CASE_INSENSITIVE),
             Pattern.compile(".*(möchte sich zu dir teleportieren|möchte,? dass du dich zu|"
                     + "has requested (to teleport|that you teleport)).*", Pattern.CASE_INSENSITIVE)};
+
+    // TryCity: "✉MSG an Name » Text" (gesendet), "✉MSG Name » Text" (erhalten), "TPA » ..."
+    // Das MSG-Symbol kann ein Sonderzeichen aus dem Texturenpaket sein.
+    private static final Pattern MSG_SENT = Pattern.compile(
+            "^\\s*(?<badge>[^\\x00-\\x7F»]{1,8}|[^\\w\\s]{0,3}\\s*MSG)\\s*an (?<name>[.*]?\\w{1,16}) » (?<text>.*)$");
+    private static final Pattern MSG_PLAIN = Pattern.compile(
+            "^\\s*[^\\w\\s]{0,3}\\s*MSG\\s*(?<name>[.*]?\\w{1,16}) » (?<text>.*)$");
+
+    /** Erkennt MSGs im TryCity-Format und trägt sie auch ins Nachrichten-Fenster ein. */
+    private static boolean readServerMsg(String line) {
+        Matcher sent = MSG_SENT.matcher(line);
+        if (sent.matches()) {
+            // Aus gesendeten Nachrichten lernen, wie das MSG-Symbol aussieht
+            String badge = sent.group("badge").trim();
+            if (!badge.equals(settings.msgBadge)) {
+                settings.msgBadge = badge;
+                settings.save();
+            }
+            Messages.add(sent.group("name"), sent.group("text"), true);
+            return true;
+        }
+        Matcher received = MSG_PLAIN.matcher(line);
+        if (!received.matches() && !settings.msgBadge.isEmpty()) {
+            received = Pattern.compile("^\\s*" + Pattern.quote(settings.msgBadge)
+                    + "\\s*(?<name>[.*]?\\w{1,16}) » (?<text>.*)$").matcher(line);
+        }
+        if (!received.matches()) return false;
+        Messages.add(received.group("name"), received.group("text"), false);
+        return true;
+    }
+
+    /** Klickbarer Knopf aus einer Servernachricht, z. B. "Herholen". */
+    private record Action(Component label, String command) {}
+
+    /** Alle TPA-Knöpfe (Klick-Befehle, die mit /tp beginnen) einer Nachricht. */
+    private static List<Action> actions(Component message) {
+        List<Action> found = new ArrayList<>();
+        message.visit((style, part) -> {
+            if (style.getClickEvent() instanceof ClickEvent.RunCommand run) {
+                String command = run.command().startsWith("/") ? run.command().substring(1) : run.command();
+                if (command.toLowerCase(Locale.ROOT).startsWith("tp") && !part.isBlank()
+                        && found.stream().noneMatch(a -> a.command().equals(command))) {
+                    found.add(new Action(Component.literal(part.trim()).setStyle(style), command));
+                }
+            }
+            return Optional.empty();
+        }, Style.EMPTY);
+        return found;
+    }
+
+    /** Position eines gezeichneten Knopfs im extra Chat. */
+    private record Hit(float x, float y, float w, float h, String command) {}
+
+    private static final List<Hit> hits = new ArrayList<>();
+
+    /** Klick bei geöffnetem Chat: führt den Befehl des Knopfs aus. */
+    private static boolean clickPrivate(double mouseX, double mouseY) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || !settings.chatSplit) return false;
+        for (Hit hit : hits) {
+            if (mouseX >= hit.x() && mouseX < hit.x() + hit.w()
+                    && mouseY >= hit.y() && mouseY < hit.y() + hit.h()) {
+                player.connection.sendCommand(hit.command());
+                return true;
+            }
+        }
+        return false;
+    }
 
     private record Line(Component text, long time, String clock) {}
 
@@ -1645,30 +1724,29 @@ public class TryCore implements ClientModInitializer {
         if (settings.chatX < 0) scale = Math.min(scale, Math.max(0.5f, (screenW - 336f) / width));
 
         Font font = client.font;
-        List<String> rows = new ArrayList<>();
+        List<Object> rows = new ArrayList<>(); // Textzeile oder Liste von Knöpfen
         for (Line line : privateLines) {
             if (!open && now - line.time() > 60_000) continue;
-            String prefix = settings.chatTimes ? "§8[" + line.clock() + "] §f" : "§f";
-            String rest = prefix + line.text().getString().replaceAll("§.", "");
-            while (font.width(rest) > width - 8) {
-                int cut = rest.length() - 1;
-                while (cut > 1 && font.width(rest.substring(0, cut)) > width - 8) cut--;
-                int space = rest.lastIndexOf(' ', cut);
-                if (space > cut / 2) cut = space;
-                rows.add(rest.substring(0, cut));
-                rest = "§f" + rest.substring(cut).trim();
-            }
-            rows.add(rest);
+            Component text = settings.chatTimes
+                    ? Component.literal("§8[" + line.clock() + "] §r").append(line.text())
+                    : line.text();
+            rows.addAll(font.split(text, width - 8));
+            // TPA-Knöpfe sind 60 Sekunden gültig und nur bei offenem Chat anklickbar
+            List<Action> buttons = actions(line.text());
+            if (open && !buttons.isEmpty() && now - line.time() < 60_000) rows.add(buttons);
         }
         if (preview && rows.isEmpty()) {
-            rows.add("§f[Steve -> " + t("mir", "me") + "] " + t("Hallo!", "Hi!"));
-            rows.add("§f" + t("TPA-Anfrage von Alex", "TPA request from Alex"));
+            rows.addAll(font.split(Component.literal("§9MSG §bSteve §7» §f" + t("Hallo!", "Hi!")), width - 8));
+            rows.addAll(font.split(Component.literal("§9§lTPA §7» §f" + t("Alex hat dir eine TPA geschickt.",
+                    "Alex sent you a TPA.")), width - 8));
         }
+        hits.clear();
         if (rows.isEmpty()) return;
         int max = open ? 16 : 8;
         if (rows.size() > max) rows = rows.subList(rows.size() - max, rows.size());
 
-        int height = rows.size() * 10 + 16;
+        int height = 16;
+        for (Object row : rows) height += row instanceof List ? 15 : 10;
         float w = width * scale, h = height * scale;
         float x = settings.chatX < 0 ? 332 : (float) (settings.chatX * screenW);
         // Die Position merkt sich die Unterkante, damit neue Zeilen nach oben wachsen
@@ -1686,7 +1764,27 @@ public class TryCore implements ClientModInitializer {
         g.fill(0, 0, width, height, 0x90000000);
         g.fill(0, 0, width, 1, 0xFF9B5CF0);
         g.text(font, t("Privat: MSG & TPA", "Private: MSG & TPA"), 4, 3, 0xFF9B5CF0);
-        for (int i = 0; i < rows.size(); i++) g.text(font, rows.get(i), 4, 14 + i * 10, 0xFFFFFFFF);
+        int rowY = 14;
+        for (Object row : rows) {
+            if (row instanceof FormattedCharSequence sequence) {
+                g.text(font, sequence, 4, rowY, 0xFFFFFFFF);
+                rowY += 10;
+            } else {
+                int buttonX = 4;
+                for (Object entry : (List<?>) row) {
+                    Action action = (Action) entry;
+                    int buttonW = font.width(action.label()) + 10;
+                    PopScreen.box(g, buttonX, rowY, buttonW, 13, 0xE0211C2B, 0xFF9B5CF0);
+                    g.text(font, action.label(), buttonX + 5, rowY + 3, 0xFFFFFFFF);
+                    if (!preview) {
+                        hits.add(new Hit(x + buttonX * scale, y + rowY * scale,
+                                buttonW * scale, 13 * scale, action.command()));
+                    }
+                    buttonX += buttonW + 4;
+                }
+                rowY += 15;
+            }
+        }
         g.pose().popMatrix();
     }
 
@@ -2061,7 +2159,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.16.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.17.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2128,7 +2226,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.16.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.17.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
