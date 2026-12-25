@@ -989,7 +989,7 @@ public class TryCore implements ClientModInitializer {
     private static void drawPanel(GuiGraphicsExtractor g, int screenW, int screenH, int mouseX, String name,
                                   String id, Prices.Price price, List<Prices.Point> points) {
         Font font = Minecraft.getInstance().font;
-        int w = 200, h = (settings.history ? 200 : 162) + 12;
+        int w = 200, h = (settings.history ? 200 : 162) + 24;
         // Platz links neben dem Inventar (176 breit), damit nichts verdeckt wird
         float base = Math.min(1f, Math.max(0.5f, ((screenW - 176) / 2f - 8f) / w));
         float scale = Math.min((screenH - 8f) / h, base * settings.size / 100f);
@@ -1039,8 +1039,11 @@ public class TryCore implements ClientModInitializer {
         g.text(font, t("AH-Wert:", "AH value:"), 10, 50, WHITE);
         g.text(font, Auctions.text(id, count), 62, 50, AQUA);
         g.pose().pushMatrix();
-        g.pose().translate(0, 12);
-        h -= 12;
+        String sold = price.sold() < 0 ? "–" : String.format(locale(), "%,d", price.sold());
+        g.text(font, t("Verkauft ", "Sold ") + price.soldHours() + " h:", 10, 61, WHITE);
+        g.text(font, sold, 92, 61, GOLD);
+        g.pose().translate(0, 24);
+        h -= 24;
         divider(g, w, 50);
 
         // Überschrift mit Balken-Symbol
@@ -2518,7 +2521,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.20.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.21.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2556,7 +2559,8 @@ public class TryCore implements ClientModInitializer {
 
     /** Lädt die Shop-Verkaufspreise. Neue Preise gibt es um 0 und 12 Uhr (deutsche Zeit). */
     public static final class Prices {
-        public record Price(double now, double previous) {}
+        /** sold = verkaufte Menge im Server-Shop (-1 = unbekannt), soldHours = Zeitraum dazu. */
+        public record Price(double now, double previous, long sold, int soldHours) {}
         /** Preis einer Preisrunde (Zeit in Millisekunden). */
         public record Point(long time, double price) {}
 
@@ -2585,7 +2589,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.20.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.21.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2649,12 +2653,31 @@ public class TryCore implements ClientModInitializer {
                     .toInstant().toEpochMilli();
         }
 
+        /** Sucht die Verkaufsmenge; die Webseite zeigt sie für 48 Stunden. */
+        private static Price sold(JsonObject o) {
+            long amount = -1;
+            int hours = 48;
+            for (Map.Entry<String, JsonElement> field : o.entrySet()) {
+                String key = field.getKey().toLowerCase(Locale.ROOT);
+                JsonElement value = field.getValue();
+                if (!(key.contains("sold") || key.contains("volume") || key.contains("sales")
+                        || key.contains("verkauf"))) continue;
+                if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) continue;
+                int span = key.contains("24") ? 24 : 48;
+                // Gibt es 24 und 48 Stunden, gewinnt der 24-Stunden-Wert
+                if (amount >= 0 && span >= hours) continue;
+                amount = value.getAsLong();
+                hours = span;
+            }
+            return new Price(o.get("price").getAsDouble(), o.get("previous").getAsDouble(), amount, hours);
+        }
+
         private static Map<String, Price> parse(String json) {
             Map<String, Price> result = new HashMap<>();
             for (JsonElement e : JsonParser.parseString(json).getAsJsonObject().getAsJsonArray("items")) {
                 JsonObject o = e.getAsJsonObject();
                 result.put("minecraft:" + o.get("material").getAsString().toLowerCase(Locale.ROOT),
-                        new Price(o.get("price").getAsDouble(), o.get("previous").getAsDouble()));
+                        sold(o));
             }
             return result;
         }
