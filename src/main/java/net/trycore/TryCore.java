@@ -160,6 +160,10 @@ public class TryCore implements ClientModInitializer {
                     chatMove.draw(graphics, mouseX, mouseY);
                     return;
                 }
+                if (s instanceof TotemMoveScreen totemMove) {
+                    totemMove.draw(graphics, mouseX, mouseY);
+                    return;
+                }
                 // TryCore-Menü
                 if (s instanceof SettingsScreen menu) {
                     menu.drawMenu(graphics, mouseX, mouseY);
@@ -1068,6 +1072,8 @@ public class TryCore implements ClientModInitializer {
         boolean alarmsOn = true;
         Map<String, Alarm> alarms = new HashMap<>();
         boolean totemCounter = true;
+        double totemX = -1;
+        double totemY = -1;
         boolean armorWarn = true;
         int armorPercent = 10;
         boolean chatSplit = true;
@@ -1363,11 +1369,16 @@ public class TryCore implements ClientModInitializer {
                 settings.totemLock = !settings.totemLock;
                 settings.save();
             }
-            if (tile(g, 8, rowY(1), 360, item(Items.TOTEM_OF_UNDYING), t("Totem-Zähler", "Totem counter"),
-                    t("Anzahl neben der Hotbar", "Amount next to the hotbar"), settings.totemCounter,
+            if (tile(g, 8, rowY(1), 178, item(Items.TOTEM_OF_UNDYING), t("Totem-Zähler", "Totem count"),
+                    settings.totemCounter ? t("AN", "ON") : t("AUS", "OFF"), null,
                     t("Zeigt, wie viele Totems du noch hast.", "Shows how many totems you have left."))) {
                 settings.totemCounter = !settings.totemCounter;
                 settings.save();
+            }
+            if (tile(g, 190, rowY(1), 178, SettingsScreen::crosshair, t("Verschieben", "Move"),
+                    t("Zähler ziehen", "Drag counter"), null,
+                    t("Zieh den Totem-Zähler mit der Maus.", "Drag the totem counter with the mouse."))) {
+                later(() -> openScreen(new TotemMoveScreen()));
             }
             if (tile(g, 8, rowY(2), 360, item(Items.DIAMOND_CHESTPLATE), t("Rüstungs-Warnung", "Armor warning"),
                     t("Meldet fast kaputte Rüstung", "Warns about almost broken armor"), settings.armorWarn,
@@ -1872,16 +1883,8 @@ public class TryCore implements ClientModInitializer {
         int width = client.getWindow().getGuiScaledWidth();
         int height = client.getWindow().getGuiScaledHeight();
 
-        if (settings.totemCounter) {
-            int totems = 0;
-            for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-                ItemStack stack = player.getInventory().getItem(i);
-                if (stack.is(Items.TOTEM_OF_UNDYING)) totems += stack.getCount();
-            }
-            int x = width / 2 + 120;
-            g.item(new ItemStack(Items.TOTEM_OF_UNDYING), x, height - 19);
-            g.text(client.font, "x" + totems, x + 18, height - 14, totems == 0 ? 0xFFFF6E64 : 0xFFFFFFFF);
-        }
+        // Beim Verschieben zeichnet das Menü den Zähler selbst
+        if (settings.totemCounter && !(currentScreen() instanceof TotemMoveScreen)) drawTotems(g);
 
         if (settings.armorWarn) {
             // Klein am linken Rand: nur Symbol und Rest-Haltbarkeit
@@ -1896,6 +1899,76 @@ public class TryCore implements ClientModInitializer {
                 g.text(client.font, "⚠ " + left, 22, y + 4, 0xFFFF6E64);
                 y += 18;
             }
+        }
+    }
+
+    private static final int TOTEM_W = 36, TOTEM_H = 18;
+    private static int totemX, totemY;
+
+    private static void drawTotems(GuiGraphicsExtractor g) {
+        Minecraft client = Minecraft.getInstance();
+        LocalPlayer player = client.player;
+        if (player == null) return;
+        int width = client.getWindow().getGuiScaledWidth();
+        int height = client.getWindow().getGuiScaledHeight();
+        int totems = 0;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = player.getInventory().getItem(i);
+            if (stack.is(Items.TOTEM_OF_UNDYING)) totems += stack.getCount();
+        }
+        // Gespeicherte Position (Anteil am Bildschirm), sonst rechts neben der Hotbar
+        int x = settings.totemX < 0 ? width / 2 + 120 : (int) (settings.totemX * width);
+        int y = settings.totemY < 0 ? height - 19 : (int) (settings.totemY * height);
+        totemX = Math.max(0, Math.min(x, width - TOTEM_W));
+        totemY = Math.max(0, Math.min(y, height - TOTEM_H));
+        g.item(new ItemStack(Items.TOTEM_OF_UNDYING), totemX, totemY);
+        g.text(client.font, "x" + totems, totemX + 18, totemY + 5, totems == 0 ? 0xFFFF6E64 : 0xFFFFFFFF);
+    }
+
+    /** Den Totem-Zähler mit der Maus verschieben. */
+    private static final class TotemMoveScreen extends Screen {
+        private boolean wasDown = true, dragging;
+        private int dragX, dragY;
+
+        TotemMoveScreen() {
+            super(Component.literal(t("Totem-Zähler verschieben", "Move totem counter")));
+        }
+
+        @Override
+        protected void init() {
+            addRenderableWidget(Button.builder(Component.literal(t("Fertig", "Done")),
+                    b -> openScreen(new SettingsScreen())).bounds(width / 2 - 100, 20, 96, 20).build());
+            addRenderableWidget(Button.builder(Component.literal(t("Zurücksetzen", "Reset")), b -> {
+                settings.totemX = -1;
+                settings.totemY = -1;
+                settings.save();
+            }).bounds(width / 2 + 4, 20, 96, 20).build());
+        }
+
+        void draw(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+            drawTotems(g);
+            PopScreen.box(g, totemX - 2, totemY - 2, TOTEM_W + 4, TOTEM_H + 4, 0, 0xFF9B5CF0);
+            boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
+                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            if (down && !wasDown && mouseX >= totemX - 2 && mouseX < totemX + TOTEM_W + 2
+                    && mouseY >= totemY - 2 && mouseY < totemY + TOTEM_H + 2) {
+                dragging = true;
+                dragX = mouseX - totemX;
+                dragY = mouseY - totemY;
+            }
+            if (dragging && down) {
+                settings.totemX = Math.max(0, mouseX - dragX) / (double) width;
+                settings.totemY = Math.max(0, mouseY - dragY) / (double) height;
+            } else if (dragging) {
+                dragging = false;
+                settings.save();
+            }
+            wasDown = down;
+        }
+
+        @Override
+        public boolean isPauseScreen() {
+            return false;
         }
     }
 
@@ -2160,7 +2233,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.17.3 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.18.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2227,7 +2300,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.17.3 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.18.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
