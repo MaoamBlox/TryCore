@@ -183,7 +183,7 @@ public class TryCore implements ClientModInitializer {
                 }
                 if (s instanceof MoveScreen move) {
                     Prices.Price sample = Prices.get("minecraft:diamond");
-                    if (sample == null) sample = new Prices.Price(40, 40);
+                    if (sample == null) sample = new Prices.Price(40, 40, 128, 48);
                     drawPanel(graphics, s.width, s.height, mouseX, t("Vorschau: zieh mich", "Preview: drag me"),
                             "minecraft:diamond", sample, Prices.history("minecraft:diamond"));
                     drag(move, mouseX, mouseY);
