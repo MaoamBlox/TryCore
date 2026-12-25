@@ -989,7 +989,7 @@ public class TryCore implements ClientModInitializer {
     private static void drawPanel(GuiGraphicsExtractor g, int screenW, int screenH, int mouseX, String name,
                                   String id, Prices.Price price, List<Prices.Point> points) {
         Font font = Minecraft.getInstance().font;
-        int w = 200, h = (settings.history ? 200 : 162) + 24;
+        int w = 200, h = (settings.history ? 200 : 162) + 12;
         // Platz links neben dem Inventar (176 breit), damit nichts verdeckt wird
         float base = Math.min(1f, Math.max(0.5f, ((screenW - 176) / 2f - 8f) / w));
         float scale = Math.min((screenH - 8f) / h, base * settings.size / 100f);
@@ -1034,16 +1034,13 @@ public class TryCore implements ClientModInitializer {
         int count = hovered == null ? 1 : hovered.getCount();
         g.text(font, stackValue(price.now(), count), 40, 39, GOLD);
         drawChange(g, font, price.previous(), price.now(), 138, 27);
-        // Billigstes Sofortkauf-Angebot im AH, darunter alles 12 Pixel tiefer
-        Auctions.refreshIfNeeded();
-        g.text(font, t("AH-Wert:", "AH value:"), 10, 50, WHITE);
-        g.text(font, Auctions.text(id, count), 62, 50, AQUA);
+        // Verkaufte Menge, darunter alles 12 Pixel tiefer
         g.pose().pushMatrix();
         String sold = price.sold() < 0 ? "–" : String.format(locale(), "%,d", price.sold());
-        g.text(font, t("Verkauft ", "Sold ") + price.soldHours() + " h:", 10, 61, WHITE);
-        g.text(font, sold, 92, 61, GOLD);
-        g.pose().translate(0, 24);
-        h -= 24;
+        g.text(font, t("Verkauft ", "Sold ") + price.soldHours() + " h:", 10, 50, WHITE);
+        g.text(font, sold, 92, 50, GOLD);
+        g.pose().translate(0, 12);
+        h -= 12;
         divider(g, w, 50);
 
         // Überschrift mit Balken-Symbol
@@ -1393,7 +1390,7 @@ public class TryCore implements ClientModInitializer {
             if (tile(g, 8, rowY(0), 360, (i, x, y) -> bars(i, x - 10, y + 9),
                     t("Preisfenster", "Price window"), t("Zeige das Preisfenster an", "Show the price window"), null,
                     t("Fenster neben dem Inventar mit Sell-Preis,", "Window next to your inventory with sell price,"),
-                    t("AH-Wert und Preisverlauf.", "AH value and price history."))) {
+                    t("Verkäufe und Preisverlauf.", "Sales and price history."))) {
                 settings.enabled = !settings.enabled;
                 settings.save();
             }
@@ -2498,65 +2495,6 @@ public class TryCore implements ClientModInitializer {
         return f.format(value);
     }
 
-    /** Billigste Sofortkauf-Angebote aus dem AH, höchstens alle 5 Minuten geladen. */
-    private static final class Auctions {
-        private static final URI API = URI.create("https://trycity.net/api/auction");
-        private static final HttpClient HTTP = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10)).build();
-        private static volatile Map<String, Double> cheapest = Map.of();
-        private static volatile java.util.Set<String> perItem = java.util.Set.of();
-        private static volatile long loadedAt = 0;
-        private static long lastTry = 0;
-
-        static String text(String id, int count) {
-            if (System.currentTimeMillis() - loadedAt > 15 * 60_000) return t("lädt...", "loading...");
-            Double price = cheapest.get(id);
-            if (price == null) return t("kein Angebot", "no offer");
-            // Ohne Stückzahl in der API: nur den Angebotspreis zeigen, nicht hochrechnen
-            return perItem.contains(id) ? stackValue(price, count) : "$" + compact(price) + t(" /Angebot", " /offer");
-        }
-
-        static void refreshIfNeeded() {
-            long now = System.currentTimeMillis();
-            if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
-            lastTry = now;
-            HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.21.0 (Minecraft-Mod)")
-                    .timeout(Duration.ofSeconds(20)).build();
-            HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                    .thenAccept(response -> {
-                        if (response.statusCode() != 200) {
-                            throw new IllegalStateException("HTTP " + response.statusCode());
-                        }
-                        Map<String, Double> result = new HashMap<>();
-                        java.util.Set<String> unknown = new java.util.HashSet<>();
-                        for (JsonElement e : JsonParser.parseString(response.body()).getAsJsonArray()) {
-                            JsonObject o = e.getAsJsonObject();
-                            if (!"INSTANT_BUY".equals(o.get("listingType").getAsString())
-                                    || !"ACTIVE".equals(o.get("status").getAsString())) continue;
-                            String id = "minecraft:" + o.get("itemMaterial").getAsString().toLowerCase(Locale.ROOT);
-                            double price = o.get("price").getAsDouble();
-                            // Falls die API später "amount" mitschickt: Preis pro Stück
-                            if (o.has("amount") && o.get("amount").getAsInt() > 0) {
-                                price /= o.get("amount").getAsInt();
-                            } else {
-                                unknown.add(id);
-                            }
-                            result.merge(id, price, Math::min);
-                        }
-                        cheapest = result;
-                        java.util.Set<String> known = new java.util.HashSet<>(result.keySet());
-                        known.removeAll(unknown);
-                        perItem = known;
-                        loadedAt = System.currentTimeMillis();
-                    })
-                    .exceptionally(error -> {
-                        System.err.println("[TryCore] AH nicht geladen: " + error.getMessage());
-                        return null;
-                    });
-        }
-    }
-
     /** Lädt die Shop-Verkaufspreise. Neue Preise gibt es um 0 und 12 Uhr (deutsche Zeit). */
     public static final class Prices {
         /** sold = verkaufte Menge im Server-Shop (-1 = unbekannt), soldHours = Zeitraum dazu. */
@@ -2589,7 +2527,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.21.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.21.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
