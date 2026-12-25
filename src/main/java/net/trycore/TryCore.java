@@ -1371,7 +1371,7 @@ public class TryCore implements ClientModInitializer {
             }
             if (tile(g, 8, rowY(2), 360, item(Items.DIAMOND_CHESTPLATE), t("Rüstungs-Warnung", "Armor warning"),
                     t("Meldet fast kaputte Rüstung", "Warns about almost broken armor"), settings.armorWarn,
-                    t("Roter Text in der Bildschirmmitte,", "Red text in the middle of the screen"),
+                    t("Kleines Symbol am linken Rand,", "Small icon at the left edge"),
                     t("bevor ein Rüstungsteil kaputtgeht.", "before a piece of armor breaks."))) {
                 settings.armorWarn = !settings.armorWarn;
                 settings.save();
@@ -1884,17 +1884,17 @@ public class TryCore implements ClientModInitializer {
         }
 
         if (settings.armorWarn) {
-            int y = height / 2 + 18;
+            // Klein am linken Rand: nur Symbol und Rest-Haltbarkeit
+            int y = height / 2 - 40;
             for (EquipmentSlot slot : new EquipmentSlot[]{
                     EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
                 ItemStack stack = player.getItemBySlot(slot);
                 if (stack.isEmpty() || !stack.isDamageableItem()) continue;
                 int left = stack.getMaxDamage() - stack.getDamageValue();
                 if (left * 100 > stack.getMaxDamage() * settings.armorPercent) continue;
-                String text = "⚠ " + stack.getHoverName().getString()
-                        + t(" fast kaputt (", " almost broken (") + left + ")";
-                g.text(client.font, text, (width - client.font.width(text)) / 2, y, 0xFFFF6E64);
-                y += 11;
+                g.item(stack, 3, y);
+                g.text(client.font, "⚠ " + left, 22, y + 4, 0xFFFF6E64);
+                y += 18;
             }
         }
     }
@@ -2160,7 +2160,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.17.2 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.17.3 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2227,7 +2227,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.17.2 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.17.3 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
