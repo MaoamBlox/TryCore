@@ -1,5 +1,6 @@
 package net.trycore;
 
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -2488,9 +2489,9 @@ public class TryCore implements ClientModInitializer {
 
     // ---------- Begrüßung beim Joinen ----------
 
-    private static final long INTRO_MILLIS = 4200;
+    private static final long INTRO_MILLIS = 4600;
     private static long introStart = -1;
-    private static boolean introShown;
+    private static boolean introShown, introChimed;
 
     /** Startet die Animation einmal je Verbindung, sobald die Welt zu sehen ist. */
     private static void introTick(Minecraft client) {
@@ -2498,6 +2499,12 @@ public class TryCore implements ClientModInitializer {
             introShown = false;
             introStart = -1;
             return;
+        }
+        // Zweiter Klang in dem Moment, in dem T und C zusammentreffen
+        if (introStart >= 0 && !introChimed && System.currentTimeMillis() - introStart > 950
+                && client.player != null) {
+            introChimed = true;
+            client.player.playSound(SoundEvents.AMETHYST_BLOCK_CHIME, 1f, 0.8f);
         }
         if (introShown || !settings.joinAnim || !onTryCity() || client.player == null || client.level == null
                 || currentScreen() != null) return;
@@ -2507,13 +2514,35 @@ public class TryCore implements ClientModInitializer {
 
     private static void startIntro() {
         introStart = System.currentTimeMillis();
+        introChimed = false;
         LocalPlayer player = Minecraft.getInstance().player;
-        if (player != null) player.playSound(SoundEvents.PLAYER_LEVELUP, 0.7f, 0.8f);
+        if (player != null) player.playSound(SoundEvents.BEACON_ACTIVATE, 0.6f, 1.3f);
     }
 
     /** 0 bis 1 zwischen den Zeitpunkten from und to (Sekunden). */
     private static float phase(float time, float from, float to) {
         return Math.max(0, Math.min(1, (time - from) / (to - from)));
+    }
+
+    /** Weich auslaufende Bewegung. */
+    private static float ease(float p) {
+        return 1 - (1 - p) * (1 - p) * (1 - p);
+    }
+
+    private static Identifier introTexture(String name) {
+        return Identifier.fromNamespaceAndPath("trycore", "textures/gui/intro/" + name + ".png");
+    }
+
+    /** Eine Ebene des Logos, mittig auf (cx, cy). */
+    private static void layer(GuiGraphicsExtractor g, String name, float cx, float cy, int w, int h,
+                              float scale, float alpha) {
+        if (alpha < 0.02f) return;
+        g.pose().pushMatrix();
+        g.pose().translate(cx, cy);
+        g.pose().scale(scale, scale);
+        g.blit(RenderPipelines.GUI_TEXTURED, introTexture(name), -w / 2, -h / 2, 0f, 0f, w, h, w, h,
+                withAlpha(0xFFFFFF, (int) (255 * Math.min(1, alpha))));
+        g.pose().popMatrix();
     }
 
     private static void drawIntro(GuiGraphicsExtractor g) {
@@ -2528,60 +2557,78 @@ public class TryCore implements ClientModInitializer {
         int width = client.getWindow().getGuiScaledWidth();
         int height = client.getWindow().getGuiScaledHeight();
         float time = passed / 1000f;
-        float out = 1 - phase(time, 3.4f, 4.2f);          // am Ende ausblenden
-        int cx = width / 2, cy = height / 3;
+        float out = 1 - phase(time, 3.9f, 4.6f);
+        // Logo im Format 640 x 520
+        int w = (int) Math.min(width * 0.5f, height * 0.64f * 640 / 520), h = w * 520 / 640;
+        float cx = width / 2f, cy = height * 0.43f;
+        float zoom = 1 + 0.03f * phase(time, 0, 4) + 0.06f * phase(time, 3.9f, 4.6f);
+        float flash = Math.max(0, 1 - Math.abs(time - 1.0f) / 0.3f);
 
-        // Dunkler Streifen, der sich in der Mitte öffnet
-        int half = (int) (34 * (1 - Math.pow(1 - phase(time, 0, 0.35f), 3)) * out);
-        g.fill(0, cy - half, width, cy + half, withAlpha(0x0B0810, (int) (170 * out)));
-        g.fill(0, cy - half - 1, width, cy - half, withAlpha(0x9B5CF0, (int) (255 * out)));
-        g.fill(0, cy + half, width, cy + half + 1, withAlpha(0x9B5CF0, (int) (255 * out)));
+        g.nextStratum();
+        g.fill(0, 0, width, height, withAlpha(0x04060E, (int) (215 * phase(time, 0, 0.45f) * out)));
+        layer(g, "glow", cx, cy, w, w, 1.5f + 0.25f * flash, (0.42f * phase(time, 0, 0.9f) + 0.35f * flash) * out);
 
-        // Funken, die aus der Mitte fliegen
-        float burst = phase(time, 0.9f, 2.2f);
-        if (burst > 0 && burst < 1) {
-            for (int i = 0; i < 46; i++) {
-                double angle = i * 2.39996;
-                double far = (30 + (i % 7) * 16) * (1 - Math.pow(1 - burst, 3));
-                int x = cx + (int) (Math.cos(angle) * far * 1.8), y = cy + (int) (Math.sin(angle) * far * 0.7);
-                int size = i % 3 == 0 ? 3 : 2;
-                g.fill(x, y, x + size, y + size,
-                        withAlpha(i % 2 == 0 ? 0xC79BFF : 0x45D8FF, (int) (255 * (1 - burst))));
-            }
+        // Schwebende Lichtpunkte
+        float dots = phase(time, 0.3f, 1.2f) * out;
+        for (int i = 0; i < 30; i++) {
+            float seed = i * 0.618034f % 1, part = (time * (0.09f + i % 5 * 0.025f) + seed) % 1;
+            float x = cx + (seed - 0.5f) * w * 1.9f, y = cy + h * 0.75f - part * h * 1.5f;
+            int size = 3 + i % 4;
+            layer(g, "dot", x, y, size, size, 1, (float) Math.sin(part * Math.PI) * 0.8f * dots);
         }
 
-        // Buchstaben fallen nacheinander von oben ein
-        String word = "TRYCORE";
-        float size = Math.min(4.5f, width / (font.width(word) * 1.4f));
-        float total = 0;
-        for (int i = 0; i < word.length(); i++) total += font.width(word.substring(i, i + 1)) * size + size;
-        float x = cx - (total - size) / 2;
-        for (int i = 0; i < word.length(); i++) {
-            String letter = word.substring(i, i + 1);
-            float p = phase(time, 0.2f + i * 0.09f, 0.75f + i * 0.09f);
-            // federt am Ende kurz nach
-            float q = p - 1, ease = 1 + 2.7f * q * q * q + 1.7f * q * q;
-            int alpha = (int) (255 * Math.min(1, p * 3) * out);
-            if (alpha > 8) {
-                g.pose().pushMatrix();
-                g.pose().translate(x, cy - size * 6 - (1 - ease) * 60 - (1 - out) * 20);
-                g.pose().scale(size, size);
-                g.text(font, letter, 1, 1, withAlpha(0x2E1A52, alpha));
-                g.text(font, letter, 0, 0, withAlpha(i < 3 ? 0xF4F0FA : 0x9B5CF0, alpha));
-                g.pose().popMatrix();
+        // Ring hinten, dann T von links oben und C von rechts unten, dann Ring vorne
+        float ring = ease(phase(time, 0.95f, 1.6f));
+        float ringScale = zoom * (1.22f - 0.22f * ring);
+        layer(g, "back", cx, cy, w, h, ringScale, ring * out);
+        float t = ease(phase(time, 0.25f, 0.95f)), fade = phase(time, 0.25f, 0.65f) * out;
+        layer(g, "t", cx - (1 - t) * w * 0.42f, cy - (1 - t) * h * 0.14f, w, h, zoom, fade);
+        layer(g, "c", cx + (1 - t) * w * 0.42f, cy + (1 - t) * h * 0.14f, w, h, zoom, fade);
+        layer(g, "front", cx, cy, w, h, ringScale, ring * out);
+        float word = ease(phase(time, 1.15f, 1.85f));
+        layer(g, "word", cx, cy + (1 - word) * h * 0.09f, w, h, zoom, word * out);
+        layer(g, "shine", cx, cy, w, h, zoom, 0.6f * flash * out);
+
+        // Schraeger Lichtstreifen, der ueber das Logo wandert
+        float sweep = phase(time, 2.1f, 3.0f);
+        if (sweep > 0 && sweep < 1) {
+            g.pose().pushMatrix();
+            g.pose().translate(cx, cy);
+            g.pose().scale(zoom, zoom);
+            int rows = 24, slices = 11, step = Math.max(1, w / 110);
+            for (int row = 0; row < rows; row++) {
+                int y0 = row * h / rows, y1 = (row + 1) * h / rows;
+                int start = (int) (-w * 0.25f + sweep * w * 1.5f - row * w * 0.008f);
+                for (int i = 0; i < slices; i++) {
+                    int x = start + i * step;
+                    if (x < 0 || x + step > w) continue;
+                    float strength = 1 - Math.abs(i - slices / 2) / (slices / 2f + 1);
+                    g.blit(RenderPipelines.GUI_TEXTURED, introTexture("shine"), -w / 2 + x, -h / 2 + y0,
+                            x, y0, step, y1 - y0, w, h, withAlpha(0xFFFFFF, (int) (150 * strength * out)));
+                }
             }
-            x += font.width(letter) * size + size;
+            g.pose().popMatrix();
         }
 
-        // Linie und Untertitel
-        int line = (int) (total / 2 * phase(time, 1.0f, 1.5f));
-        g.fill(cx - line, cy + (int) (size * 3), cx + line, cy + (int) (size * 3) + 2,
-                withAlpha(0x45D8FF, (int) (255 * out)));
-        int alpha = (int) (255 * phase(time, 1.3f, 1.9f) * out);
-        if (alpha > 8) {
-            String hello = t("Willkommen auf TryCity, ", "Welcome to TryCity, ")
-                    + (client.player == null ? "" : client.player.getName().getString());
-            g.text(font, hello, cx - font.width(hello) / 2, cy + (int) (size * 3) + 8, withAlpha(0xD8D3E0, alpha));
+        // Begruessung mit weit gesetzten Buchstaben
+        float hello = phase(time, 1.9f, 2.6f) * out;
+        if (hello < 0.04f) return;
+        String text = t("WILLKOMMEN AUF TRYCITY", "WELCOME TO TRYCITY");
+        int total = font.width(text) + (text.length() - 1) * 2;
+        int y = (int) (cy + h / 2f * 0.96f) + 8;
+        float x = cx - total / 2f;
+        for (int i = 0; i < text.length(); i++) {
+            String letter = text.substring(i, i + 1);
+            g.text(font, letter, (int) x, y, withAlpha(0xDCE6FA, (int) (255 * hello)));
+            x += font.width(letter) + 2;
+        }
+        int line = (int) (46 * ease(phase(time, 2.0f, 2.8f)));
+        int left = (int) (cx - total / 2f) - 8, right = (int) (cx + total / 2f) + 8;
+        g.fill(left - line, y + 3, left, y + 4, withAlpha(0x2E86FF, (int) (255 * hello)));
+        g.fill(right, y + 3, right + line, y + 4, withAlpha(0x2E86FF, (int) (255 * hello)));
+        if (client.player != null) {
+            String name = client.player.getName().getString();
+            g.text(font, name, (int) (cx - font.width(name) / 2f), y + 14, withAlpha(0x5AB4FF, (int) (255 * hello)));
         }
     }
 
@@ -3079,7 +3126,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.25.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.26.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3140,7 +3187,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.25.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.26.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
