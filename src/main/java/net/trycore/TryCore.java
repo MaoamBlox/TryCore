@@ -115,7 +115,7 @@ public class TryCore implements ClientModInitializer {
             // Ton bei neuer MSG oder TPA-Anfrage
             if (settings.msgSound && onTryCity() && ((msg && !msgOwn) || TPA_TO_ME.matcher(plain).find())) {
                 LocalPlayer me = Minecraft.getInstance().player;
-                if (me != null) me.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1f, 1.4f);
+                if (me != null) playTone(me);
             }
             if (!msg) Messages.handle(plain);
             // TPAs und private Nachrichten kommen in den extra Chat statt in den normalen
@@ -308,7 +308,7 @@ public class TryCore implements ClientModInitializer {
     }
 
     private static boolean needsDoubleDrop(ItemStack stack) {
-        return !stack.isEmpty() && settings.doubleDrop.containsKey(itemId(stack));
+        return settings.dropGuardOn && !stack.isEmpty() && settings.doubleDrop.containsKey(itemId(stack));
     }
 
     /** true beim zweiten Drücken; dazwischen muss die Taste losgelassen werden. */
@@ -1333,6 +1333,8 @@ public class TryCore implements ClientModInitializer {
         boolean chatSplit = true;
         boolean quickReply = true;
         boolean msgSound = true;
+        int msgTone = 0;
+        boolean dropGuardOn = true;
         boolean effectTimer = true;
         double effectX = -1;
         double effectY = -1;
@@ -1417,7 +1419,7 @@ public class TryCore implements ClientModInitializer {
     private static final class SettingsScreen extends Screen {
         private static final int PW = 376, PH = 336;
         private static final int BACK = 0xF7121016, HOVER = 0xFF211C2B, LINE = 0xFF2E2839,
-                ACCENT = 0xFF9B5CF0, TEXT = 0xFFF0ECF6, DIM = 0xFF8F889C;
+                ACCENT = 0xFF9B5CF0, TEXT = 0xFFF0ECF6, DIM = 0xFF8F889C, SELECTED = 0xFF2E1A52;
 
         private boolean wasDown = true;   // der Klick, der das Menü geöffnet hat, zählt nicht
         private boolean clicked;
@@ -1469,7 +1471,9 @@ public class TryCore implements ClientModInitializer {
 
         private void frame(GuiGraphicsExtractor g) {
             PopScreen.box(g, 0, 0, PW, PH, BACK, ACCENT);
-            text(g, t("Einstellungen", "Settings"), 14, 11, 1.5f, TEXT);
+            PopScreen.box(g, 1, 1, PW - 2, PH - 2, BACK, ACCENT);
+            GEAR.draw(g, 20, 17);
+            text(g, t("Einstellungen", "Settings"), 36, 11, 1.5f, TEXT);
 
             // Fenstergröße
             if (small(g, 248, 9, t("Fenster kleiner", "Window smaller"))) {
@@ -1499,7 +1503,7 @@ public class TryCore implements ClientModInitializer {
             for (int i = 0; i < tabs.length; i++) {
                 int x = 8 + i * 72;
                 boolean active = settingsTab == i, hover = over(x, 39, 72, 19);
-                if (active || hover) PopScreen.box(g, x + 2, 39, 68, 19, HOVER, active ? ACCENT : LINE);
+                if (active || hover) PopScreen.box(g, x + 2, 39, 68, 19, active ? SELECTED : HOVER, active ? ACCENT : LINE);
                 g.text(font, tabs[i], x + 36 - font.width(tabs[i]) / 2, 45, active ? ACCENT : TEXT);
                 if (hover && clicked) {
                     settingsTab = i;
@@ -1509,57 +1513,63 @@ public class TryCore implements ClientModInitializer {
             g.fill(1, 62, PW - 1, 63, LINE);
         }
 
+        private static int rowStep() {
+            return settingsTab == 2 ? 34 : 40;
+        }
+
         private static int rowY(int i) {
-            return 65 + i * 40;
+            return 65 + i * rowStep();
         }
 
         // ---------- Kategorie Preise ----------
 
         private void prices(GuiGraphicsExtractor g) {
-            if (tile(g, 8, rowY(0), 360, (i, x, y) -> bars(i, x - 10, y + 9),
+            if (tile(g, 8, rowY(0), 360, BARS,
                     t("Preisfenster", "Price window"), t("Zeige das Preisfenster an", "Show the price window"), null,
                     t("Fenster neben dem Inventar mit Sell-Preis,", "Window next to your inventory with sell price,"),
                     t("Verkäufe und Preisverlauf.", "Sales and price history."))) {
                 settings.enabled = !settings.enabled;
                 settings.save();
             }
-            String state = settings.enabled ? t(": AN", ": ON") : t(": AUS", ": OFF");
-            g.text(font, state, 54 + font.width(t("Preisfenster", "Price window")), rowY(0) + 7, ACCENT);
-            PopScreen.box(g, 250, rowY(0) + 4, 114, 30, BACK, LINE);
+            if (!settings.enabled) {
+                g.text(font, t(": AUS", ": OFF"), 54 + font.width(t("Preisfenster", "Price window")),
+                        rowY(0) + 8, DIM);
+            }
+            PopScreen.box(g, 250, rowY(0) + 4, 114, 30, BACK, settings.enabled ? ACCENT : LINE);
             drawChart(g, 252, rowY(0) + 5, 110, 28, Prices.history("minecraft:diamond"));
 
-            if (tile(g, 8, rowY(1), 178, (i, x, y) -> arrows(i, x, y, true), t("Kleiner", "Smaller"),
+            if (tile(g, 8, rowY(1), 178, SHRINK, t("Kleiner", "Smaller"),
                     t("Fenster kleiner", "Smaller window"), null,
                     t("Preisfenster 10 % kleiner.", "Price window 10 % smaller."))) {
                 settings.size = Math.max(50, settings.size - 10);
                 settings.save();
             }
-            if (tile(g, 190, rowY(1), 178, (i, x, y) -> arrows(i, x, y, false), t("Größer", "Larger"),
+            if (tile(g, 190, rowY(1), 178, EXPAND, t("Größer", "Larger"),
                     t("Fenster größer", "Larger window"), null,
                     t("Preisfenster 10 % größer.", "Price window 10 % larger."))) {
                 settings.size = Math.min(150, settings.size + 10);
                 settings.save();
             }
-            if (tile(g, 8, rowY(2), 360, SettingsScreen::tag,
+            if (tile(g, 8, rowY(2), 360, FRAME,
                     t("Größe: ", "Size: ") + settings.size + " %", t("Klick: zurück auf 100 %", "Click: back to 100 %"),
                     null, t("Preisfenster wieder normal groß.", "Price window at normal size again."))) {
                 settings.size = 100;
                 settings.save();
             }
-            if (tile(g, 8, rowY(3), 360, SettingsScreen::clock, t("Letzte Preise", "Recent prices"),
+            if (tile(g, 8, rowY(3), 360, CLOCK, t("Letzte Preise", "Recent prices"),
                     t("Zeige die letzten Preise an", "Show the recent prices"), settings.history,
                     t("Die drei letzten Preise mit Datum", "The last three prices with date"),
                     t("unten im Preisfenster.", "at the bottom of the window."))) {
                 settings.history = !settings.history;
                 settings.save();
             }
-            if (tile(g, 8, rowY(4), 178, SettingsScreen::crosshair, t("Verschieben", "Move"),
+            if (tile(g, 8, rowY(4), 178, MOVE, t("Verschieben", "Move"),
                     t("Fenster ziehen", "Drag window"), null,
                     t("Zieh das Preisfenster mit der Maus", "Drag the price window with the mouse"),
                     t("an die Stelle, wo du es haben willst.", "to where you want it."))) {
                 later(() -> openScreen(new MoveScreen()));
             }
-            if (tile(g, 190, rowY(4), 178, SettingsScreen::refresh, t("Zurücksetzen", "Reset"),
+            if (tile(g, 190, rowY(4), 178, REFRESH, t("Zurücksetzen", "Reset"),
                     t("Position links", "Position left"), null,
                     t("Setzt das Preisfenster wieder", "Puts the price window back"),
                     t("nach links.", "to the left side."))) {
@@ -1572,7 +1582,7 @@ public class TryCore implements ClientModInitializer {
         // ---------- Kategorie Handel ----------
 
         private void trade(GuiGraphicsExtractor g) {
-            if (tile(g, 8, rowY(0), 360, item(Items.CHEST), t("Inventarwert", "Inventory value"),
+            if (tile(g, 8, rowY(0), 360, DOLLAR, t("Inventarwert", "Inventory value"),
                     t("Sell-Wert von Inventar und Kisten", "Sell value of inventory and chests"),
                     settings.inventoryValue,
                     t("Zeigt oben, was alles zusammen beim Sell", "Shows at the top what everything is"),
@@ -1580,7 +1590,7 @@ public class TryCore implements ClientModInitializer {
                 settings.inventoryValue = !settings.inventoryValue;
                 settings.save();
             }
-            if (tile(g, 8, rowY(1), 360, item(Items.BELL), t("Preisalarm", "Price alert"),
+            if (tile(g, 8, rowY(1), 360, GOLD_BELL, t("Preisalarm", "Price alert"),
                     t("Meldung, wenn dein Wunschpreis erreicht ist", "Message when your target is reached"),
                     settings.alarmsOn,
                     t("Schreibt dir in den Chat, wenn der", "Writes in chat when the sell price"),
@@ -1588,107 +1598,113 @@ public class TryCore implements ClientModInitializer {
                 settings.alarmsOn = !settings.alarmsOn;
                 settings.save();
             }
-            if (tile(g, 8, rowY(2), 360, item(Items.WRITABLE_BOOK), t("Preisalarme einstellen...", "Set price alerts..."),
+            if (tile(g, 8, rowY(2), 360, TAG, t("Preisalarme einstellen...", "Set price alerts..."),
                     t("Wunschpreis pro Item eintragen", "Enter a target price per item"), null,
                     t("Liste deiner Items mit Eingabefeld.", "List of your items with a text field."))) {
                 later(() -> openScreen(new AlarmScreen()));
-            }
-            if (tile(g, 8, rowY(3), 360, SettingsScreen::shield, t("Drop-Schutz...", "Drop guard..."),
-                    t("Schützt vor Drops", "Prevents drops"), null,
-                    t("Wähle Items, bei denen man die", "Pick items that need the drop"),
-                    t("Drop-Taste 2x drücken muss.", "key pressed twice."))) {
-                later(() -> openScreen(new DropScreen()));
             }
         }
 
         // ---------- Kategorie PvP ----------
 
         private void pvp(GuiGraphicsExtractor g) {
-            if (tile(g, 8, rowY(0), 360, item(Items.TOTEM_OF_UNDYING), t("Totem-Sperre (3 s)", "Totem lock (3 s)"),
+            if (tile(g, 8, rowY(0), 360, totem(LOCK), t("Totem-Sperre (3 s)", "Totem lock (3 s)"),
                     t("Totem in der Off-Hand festhalten", "Keep the totem in your off hand"), settings.totemLock,
                     t("Ein Totem in der Off-Hand kann man erst", "A totem in your off hand can only be"),
                     t("nach 3 Sekunden wieder herausnehmen.", "taken out again after 3 seconds."))) {
                 settings.totemLock = !settings.totemLock;
                 settings.save();
             }
-            if (tile(g, 8, rowY(1), 178, item(Items.TOTEM_OF_UNDYING), t("Totem-Zähler", "Totem count"),
+            if (tile(g, 8, rowY(1), 178, totem(COUNT), t("Totem-Zähler", "Totem count"),
                     settings.totemCounter ? t("AN", "ON") : t("AUS", "OFF"), null,
                     t("Zeigt, wie viele Totems du noch hast.", "Shows how many totems you have left."))) {
                 settings.totemCounter = !settings.totemCounter;
                 settings.save();
             }
-            if (tile(g, 190, rowY(1), 178, SettingsScreen::crosshair, t("Verschieben", "Move"),
+            if (tile(g, 190, rowY(1), 178, CROSS, t("Verschieben", "Move"),
                     t("Zähler ziehen", "Drag counter"), null,
                     t("Zieh den Totem-Zähler mit der Maus.", "Drag the totem counter with the mouse."))) {
                 later(() -> openScreen(new TotemMoveScreen()));
             }
-            if (tile(g, 8, rowY(2), 360, item(Items.DIAMOND_CHESTPLATE), t("Rüstungs-Warnung", "Armor warning"),
+            if (tile(g, 8, rowY(2), 360, CHESTPLATE, t("Rüstungs-Warnung", "Armor warning"),
                     t("Meldet fast kaputte Rüstung", "Warns about almost broken armor"), settings.armorWarn,
                     t("Kleines Symbol am linken Rand,", "Small icon at the left edge"),
                     t("bevor ein Rüstungsteil kaputtgeht.", "before a piece of armor breaks."))) {
                 settings.armorWarn = !settings.armorWarn;
                 settings.save();
             }
-            if (tile(g, 8, rowY(3), 360, item(Items.ANVIL),
+            if (tile(g, 8, rowY(3), 360, WARNING,
                     t("Warnen ab ", "Warn below ") + settings.armorPercent + " %",
                     t("Klick zum Ändern", "Click to change"), null,
                     t("Ab wie viel Rest-Haltbarkeit gewarnt wird.", "Remaining durability that triggers it."))) {
                 settings.armorPercent = settings.armorPercent >= 30 ? 5 : settings.armorPercent + 5;
                 settings.save();
             }
-            if (tile(g, 8, rowY(4), 178, item(Items.BLAZE_ROD), t("Pop-Effekte...", "Pop effects..."),
+            if (tile(g, 8, rowY(4), 178, totem(SPARK), t("Pop-Effekte...", "Pop effects..."),
                     t("Totem-Pop", "Totem pop"), null,
                     t("Farben für Partikel und Figur,", "Colours for particles and figure"),
                     t("wenn ein Totem poppt.", "when a totem pops."))) {
                 later(() -> openScreen(new PopScreen()));
             }
-            if (tile(g, 190, rowY(4), 178, item(Items.ENDER_EYE), t("Kreis & Totems", "Ring & totems"),
+            if (tile(g, 190, rowY(4), 178, RING, t("Kreis & Totems", "Ring & totems"),
                     t("Ring und Haltung", "Ring and pose"), null,
                     t("Kreis bei Tod oder Totem-Pop,", "Ring on death or totem pop,"),
                     t("Totems beim Gegner hochhalten.", "raised totems on enemies."))) {
                 later(() -> openScreen(new RingScreen()));
             }
-            if (tile(g, 8, rowY(5), 178, item(Items.CLOCK), t("Effekt-Timer", "Effect timer"),
+            if (tile(g, 8, rowY(5), 178, HOURGLASS, t("Effekt-Timer", "Effect timer"),
                     settings.effectTimer ? t("AN", "ON") : t("AUS", "OFF"), null,
                     t("Zeigt, wie lange deine", "Shows how long your"),
                     t("Effekte noch laufen.", "effects will last."))) {
                 settings.effectTimer = !settings.effectTimer;
                 settings.save();
             }
-            if (tile(g, 190, rowY(5), 178, SettingsScreen::crosshair, t("Anpassen", "Adjust"),
+            if (tile(g, 190, rowY(5), 178, CROSS, t("Anpassen", "Adjust"),
                     t("Ort & Größe", "Place & size"), null,
                     t("Effekt-Timer verschieben und", "Move and resize"),
                     t("größer oder kleiner machen.", "the effect timer."))) {
                 later(() -> openScreen(new EffectMoveScreen()));
+            }
+            if (tile(g, 8, rowY(6), 178, SHIELD, t("Drop-Schutz", "Drop guard"),
+                    settings.dropGuardOn ? t("AN", "ON") : t("AUS", "OFF"), null,
+                    t("Gewählte Items muss man 2x droppen.", "Picked items need two presses to drop."))) {
+                settings.dropGuardOn = !settings.dropGuardOn;
+                settings.save();
+            }
+            if (tile(g, 190, rowY(6), 178, TAG, t("Items wählen...", "Pick items..."),
+                    t("Für Drop-Schutz", "For drop guard"), null,
+                    t("Wähle Items, bei denen man die", "Pick items that need the drop"),
+                    t("Drop-Taste 2x drücken muss.", "key pressed twice."))) {
+                later(() -> openScreen(new DropScreen()));
             }
         }
 
         // ---------- Kategorie Chat ----------
 
         private void chat(GuiGraphicsExtractor g) {
-            if (tile(g, 8, rowY(0), 360, item(Items.WRITABLE_BOOK), t("Privater Chat", "Private chat"),
+            if (tile(g, 8, rowY(0), 360, BUBBLE, t("Privater Chat", "Private chat"),
                     t("MSGs und TPAs rechts extra anzeigen", "Show MSGs and TPAs separately"), settings.chatSplit,
                     t("Sie verschwinden aus dem normalen Chat.", "They are removed from the normal chat."),
                     t("TPA-Knöpfe: Chat öffnen und anklicken.", "TPA buttons: open chat and click."))) {
                 settings.chatSplit = !settings.chatSplit;
                 settings.save();
             }
-            if (tile(g, 8, rowY(1), 178, (i, x, y) -> arrows(i, x, y, true), t("Kleiner", "Smaller"),
+            if (tile(g, 8, rowY(1), 178, SHRINK, t("Kleiner", "Smaller"),
                     settings.chatSize + " %", null, t("Extra Chat 10 % kleiner.", "Private chat 10 % smaller."))) {
                 settings.chatSize = Math.max(50, settings.chatSize - 10);
                 settings.save();
             }
-            if (tile(g, 190, rowY(1), 178, (i, x, y) -> arrows(i, x, y, false), t("Größer", "Larger"),
+            if (tile(g, 190, rowY(1), 178, EXPAND, t("Größer", "Larger"),
                     settings.chatSize + " %", null, t("Extra Chat 10 % größer.", "Private chat 10 % larger."))) {
                 settings.chatSize = Math.min(150, settings.chatSize + 10);
                 settings.save();
             }
-            if (tile(g, 8, rowY(2), 178, SettingsScreen::crosshair, t("Verschieben", "Move"),
+            if (tile(g, 8, rowY(2), 178, CROSS, t("Verschieben", "Move"),
                     t("Chat ziehen", "Drag chat"), null,
                     t("Zieh den extra Chat mit der Maus.", "Drag the private chat with the mouse."))) {
                 later(() -> openScreen(new ChatMoveScreen()));
             }
-            if (tile(g, 190, rowY(2), 178, SettingsScreen::refresh, t("Zurücksetzen", "Reset"),
+            if (tile(g, 190, rowY(2), 178, REFRESH, t("Zurücksetzen", "Reset"),
                     t("Größe & Position", "Size & position"), null,
                     t("Wieder rechts neben den Chat.", "Back to the right of the chat."))) {
                 settings.chatSize = 100;
@@ -1696,38 +1712,54 @@ public class TryCore implements ClientModInitializer {
                 settings.chatY = -1;
                 settings.save();
             }
-            if (tile(g, 8, rowY(3), 360, SettingsScreen::clock, t("Zeitstempel", "Timestamps"),
+            if (tile(g, 8, rowY(3), 360, CLOCK, t("Zeitstempel", "Timestamps"),
                     t("Uhrzeit vor Chatnachrichten", "Time before chat messages"), settings.chatTimes,
                     t("Zeigt z. B. [19:48] vor jeder", "Shows e.g. [19:48] before each"),
                     t("Nachricht vom Server.", "message from the server."))) {
                 settings.chatTimes = !settings.chatTimes;
                 settings.save();
             }
-            if (tile(g, 8, rowY(4), 178, item(Items.BELL), t("MSG-Ton", "MSG sound"),
+            if (tile(g, 8, rowY(4), 178, BELL, t("MSG-Ton", "MSG sound"),
                     settings.msgSound ? t("AN", "ON") : t("AUS", "OFF"), null,
                     t("Ton bei neuer MSG", "Sound on new MSG"),
                     t("oder TPA-Anfrage.", "or TPA request."))) {
                 settings.msgSound = !settings.msgSound;
                 settings.save();
             }
-            if (tile(g, 190, rowY(4), 178, item(Items.FEATHER), t("Schnell antworten", "Quick reply"),
+            if (tile(g, 190, rowY(4), 178, BOLT, t("Schnell antworten", "Quick reply"),
                     settings.quickReply ? t("AN", "ON") : t("AUS", "OFF"), null,
                     t("Chat öffnen und MSG im extra", "Open chat and click a MSG"),
                     t("Chat anklicken.", "in the private chat."))) {
                 settings.quickReply = !settings.quickReply;
                 settings.save();
             }
+            Tone tone = TONES[toneIndex()];
+            if (tile(g, 8, rowY(5), 178, NOTE, t(tone.de(), tone.en()),
+                    t("Ton ", "Sound ") + (toneIndex() + 1) + "/" + TONES.length + t(" · anhören", " · play"), null,
+                    t("Spielt den gewählten Ton ab.", "Plays the selected sound."))) {
+                LocalPlayer player = Minecraft.getInstance().player;
+                if (player != null) playTone(player);
+            }
+            if (tile(g, 190, rowY(5), 178, NEXT, t("Nächster Ton", "Next sound"),
+                    t("Von 10 wählen", "Pick one of 10"), null,
+                    t("Wechselt zum nächsten Ton", "Switches to the next sound"),
+                    t("und spielt ihn ab.", "and plays it."))) {
+                settings.msgTone = (toneIndex() + 1) % TONES.length;
+                settings.save();
+                LocalPlayer player = Minecraft.getInstance().player;
+                if (player != null) playTone(player);
+            }
         }
 
         // ---------- Kategorie Allgemein ----------
 
         private void general(GuiGraphicsExtractor g) {
-            if (tile(g, 8, rowY(0), 360, item(Items.PAPER), t("Nachrichten öffnen", "Open messages"),
+            if (tile(g, 8, rowY(0), 360, ENVELOPE, t("Nachrichten öffnen", "Open messages"),
                     t("Fenster für private Nachrichten", "Window for private messages"), null,
                     t("Geht auch mit der Nachrichten-Taste.", "Also works with the messages key."))) {
                 later(() -> openScreen(new MessengerScreen()));
             }
-            if (tile(g, 8, rowY(1), 360, SettingsScreen::refresh,
+            if (tile(g, 8, rowY(1), 360, REFRESH,
                     t("Fenstergröße zurücksetzen", "Reset window size"),
                     t("Dieses Menü wieder auf 100 %", "This menu back to 100 %"), null,
                     t("Oben mit - und + änderst du die Größe.", "Use - and + at the top to resize."))) {
@@ -1763,19 +1795,23 @@ public class TryCore implements ClientModInitializer {
         /** Eine Zeile: Symbol, Titel, Beschreibung und bei on != null ein Schalter. */
         private boolean tile(GuiGraphicsExtractor g, int x, int y, int w, Icon icon, String head, String sub,
                              Boolean on, String... help) {
-            boolean hover = over(x, y, w, 38);
+            int h = rowStep() - 2;
+            boolean hover = over(x, y, w, h);
             if (hover) {
-                PopScreen.box(g, x, y, w, 38, HOVER, HOVER);
+                PopScreen.box(g, x, y, w, h, HOVER, HOVER);
                 tip = help;
             }
-            g.fill(x, y + 39, x + w, y + 40, LINE);
-            icon.draw(g, x + 22, y + 19);
-            g.text(font, head, x + 46, y + 7, TEXT);
-            g.text(font, sub, x + 46, y + 22, DIM);
+            g.fill(x, y + h + 1, x + w, y + h + 2, LINE);
+            if (x > 8) g.fill(x - 2, y + 4, x - 1, y + h - 4, LINE);
+            icon.draw(g, x + 22, y + h / 2);
+            int top = y + (h - 23) / 2;
+            g.text(font, head, x + 46, top + 1, TEXT);
+            g.text(font, sub, x + 46, top + 15, DIM);
             if (on != null) {
-                g.text(font, on ? t(": AN", ": ON") : t(": AUS", ": OFF"), x + 46 + font.width(head), y + 7,
-                        on ? ACCENT : DIM);
-                toggle(g, x + w - 40, y + 12, on);
+                if (on && settingsTab == 2) {
+                    g.text(font, t(": AN", ": ON"), x + 46 + font.width(head), top + 1, ACCENT);
+                }
+                toggle(g, x + w - 40, y + h / 2 - 7, on);
             }
             return hover && clicked;
         }
@@ -1813,73 +1849,302 @@ public class TryCore implements ClientModInitializer {
 
         // ---------- Symbole ----------
 
-        private static Icon item(Item item) {
-            return (g, x, y) -> g.item(new ItemStack(item), x - 8, y - 8);
-        }
-
-        private static void bars(GuiGraphicsExtractor g, int x, int bottom) {
-            for (int i = 0; i < 3; i++) g.fill(x + i * 8, bottom - 7 - i * 6, x + i * 8 + 5, bottom, ACCENT);
-        }
-
-        private static void pixel(GuiGraphicsExtractor g, int x, int y) {
-            g.fill(x - 1, y - 1, x + 1, y + 1, ACCENT);
-        }
-
-        /** Vier schräge Pfeile: nach innen = kleiner, nach außen = größer. */
-        private static void arrows(GuiGraphicsExtractor g, int cx, int cy, boolean inward) {
-            for (int sx : new int[]{-1, 1}) {
-                for (int sy : new int[]{-1, 1}) {
-                    for (int i = 3; i <= 9; i++) pixel(g, cx + sx * i, cy + sy * i);
-                    int end = inward ? 3 : 9, step = inward ? 1 : -1;
-                    for (int i = 0; i <= 4; i++) {
-                        pixel(g, cx + sx * (end + step * i), cy + sy * end);
-                        pixel(g, cx + sx * end, cy + sy * (end + step * i));
+        /** Pixelbild: jedes # ist ein Kästchen von 2x2, das Bild sitzt mittig. */
+        private static Icon pix(int color, String... rows) {
+            return (g, cx, cy) -> {
+                int left = cx - rows[0].length(), top = cy - rows.length;
+                for (int y = 0; y < rows.length; y++) {
+                    for (int x = 0; x < rows[y].length(); x++) {
+                        if (rows[y].charAt(x) == '#') {
+                            g.fill(left + x * 2, top + y * 2, left + x * 2 + 2, top + y * 2 + 2, color);
+                        }
                     }
                 }
-            }
+            };
         }
 
-        private static void tag(GuiGraphicsExtractor g, int cx, int cy) {
-            for (int i = -9; i <= 9; i++) {
-                int from = Math.max(-9, -9 - i), to = Math.min(9, 9 - i);
-                g.fill(cx + i, cy + Math.max(-8, from), cx + i + 1, cy + Math.min(8, to), ACCENT);
-            }
-            g.fill(cx - 6, cy - 5, cx - 3, cy - 2, BACK);
+        private static final int LOCK = 0, COUNT = 1, SPARK = 2;
+
+        /** Totem mit kleinem Zusatz: Schloss, Zahl oder Funken. */
+        private static Icon totem(int extra) {
+            return (g, x, y) -> {
+                g.pose().pushMatrix();
+                g.pose().translate(x - 11, y - 12);
+                g.pose().scale(1.4f, 1.4f);
+                g.item(new ItemStack(Items.TOTEM_OF_UNDYING), 0, 0);
+                g.pose().popMatrix();
+                g.nextStratum();
+                Font font = Minecraft.getInstance().font;
+                if (extra == LOCK) {
+                    g.fill(x + 3, y + 1, x + 9, y + 4, 0xFFFFC233);
+                    g.fill(x + 2, y + 4, x + 11, y + 11, 0xFFFFC233);
+                    g.fill(x + 6, y + 6, x + 7, y + 9, 0xFF121016);
+                } else if (extra == COUNT) {
+                    g.text(font, "123", x - 4, y + 4, 0xFFFFFFFF);
+                } else {
+                    for (int[] dot : new int[][]{{-12, -8}, {10, -9}, {-13, 5}, {11, 6}, {0, -13}}) {
+                        g.fill(x + dot[0], y + dot[1], x + dot[0] + 2, y + dot[1] + 2, 0xFFFFC233);
+                    }
+                }
+            };
         }
 
-        private static void circle(GuiGraphicsExtractor g, int cx, int cy, int r, int gap) {
-            for (int a = 0; a < 48 - gap; a++) {
-                double angle = a * Math.PI / 24;
-                pixel(g, cx + (int) Math.round(Math.cos(angle) * r), cy + (int) Math.round(Math.sin(angle) * r));
-            }
-        }
-
-        private static void clock(GuiGraphicsExtractor g, int cx, int cy) {
-            circle(g, cx, cy, 9, 0);
-            g.fill(cx - 1, cy - 5, cx + 1, cy + 1, ACCENT);
-            g.fill(cx - 1, cy - 1, cx + 5, cy + 1, ACCENT);
-        }
-
-        private static void refresh(GuiGraphicsExtractor g, int cx, int cy) {
-            circle(g, cx, cy, 8, 9);
-            g.fill(cx + 5, cy - 3, cx + 11, cy - 1, ACCENT);
-            g.fill(cx + 9, cy - 8, cx + 11, cy - 1, ACCENT);
-        }
-
-        private static void crosshair(GuiGraphicsExtractor g, int cx, int cy) {
-            circle(g, cx, cy, 7, 0);
-            g.fill(cx - 1, cy - 11, cx + 1, cy - 3, ACCENT);
-            g.fill(cx - 1, cy + 3, cx + 1, cy + 11, ACCENT);
-            g.fill(cx - 11, cy - 1, cx - 3, cy + 1, ACCENT);
-            g.fill(cx + 3, cy - 1, cx + 11, cy + 1, ACCENT);
-        }
-
-        private static void shield(GuiGraphicsExtractor g, int cx, int cy) {
-            for (int i = 0; i < 20; i++) {
-                int half = i < 11 ? 9 : 9 - (i - 10) * 9 / 10;
-                g.fill(cx - half, cy - 10 + i, cx + half, cy - 9 + i, ACCENT);
-            }
-        }
+        private static final Icon GEAR = pix(ACCENT,
+                "....##....",
+                ".##.##.##.",
+                ".########.",
+                "..##..##..",
+                "###....###",
+                "###....###",
+                "..##..##..",
+                ".########.",
+                ".##.##.##.",
+                "....##....");
+        private static final Icon ENVELOPE = pix(ACCENT,
+                "############",
+                "##........##",
+                "#.##....##.#",
+                "#...####...#",
+                "#....##....#",
+                "#..........#",
+                "#..........#",
+                "############");
+        private static final Icon BUBBLE = pix(ACCENT,
+                "############",
+                "############",
+                "############",
+                "############",
+                "############",
+                "############",
+                "############",
+                "..###.......",
+                "..##........",
+                "..#.........");
+        private static final Icon BELL = pix(ACCENT,
+                ".....##.....",
+                "...######...",
+                "..########..",
+                "..########..",
+                "..########..",
+                "..########..",
+                ".##########.",
+                "############",
+                ".....##.....",
+                "....####....");
+        private static final Icon GOLD_BELL = pix(0xFFFFC233,
+                ".....##.....",
+                "...######...",
+                "..########..",
+                "..########..",
+                "..########..",
+                "..########..",
+                ".##########.",
+                "############",
+                ".....##.....",
+                "....####....");
+        private static final Icon DOLLAR = pix(ACCENT,
+                "....##....",
+                "..######..",
+                ".##.##.##.",
+                ".##.##....",
+                "..#####...",
+                "...#####..",
+                "....##.##.",
+                ".##.##.##.",
+                "..######..",
+                "....##....");
+        private static final Icon TAG = pix(ACCENT,
+                "#######.....",
+                "########....",
+                "##..#####...",
+                "##..######..",
+                "###########.",
+                ".###########",
+                "..##########",
+                "...########.",
+                "....######..",
+                ".....####...",
+                "......##....");
+        private static final Icon SHIELD = pix(ACCENT,
+                "############",
+                "############",
+                "#####..#####",
+                "#####..#####",
+                "#####..#####",
+                "############",
+                ".####..####.",
+                "..########..",
+                "...######...",
+                "....####....",
+                ".....##.....");
+        private static final Icon BARS = pix(ACCENT,
+                "........###",
+                "........###",
+                "....###.###",
+                "....###.###",
+                "....###.###",
+                "###.###.###",
+                "###.###.###",
+                "###.###.###",
+                "###.###.###");
+        private static final Icon SHRINK = pix(ACCENT,
+                "##.......##",
+                ".##.....##.",
+                "..##.#.##..",
+                "...###.##..",
+                ".#####.###.",
+                "...........",
+                ".###.#####.",
+                "..##.###...",
+                "..##.#.##..",
+                ".##.....##.",
+                "##.......##");
+        private static final Icon EXPAND = pix(ACCENT,
+                "#####.#####",
+                "##.......##",
+                "#.#.....#.#",
+                "#..#...#..#",
+                "#...#.#...#",
+                "...........",
+                "#...#.#...#",
+                "#..#...#..#",
+                "#.#.....#.#",
+                "##.......##",
+                "#####.#####");
+        private static final Icon FRAME = pix(ACCENT,
+                "####...####",
+                "#.........#",
+                "#.........#",
+                "#...###...#",
+                "....#.#....",
+                "....###....",
+                "#.........#",
+                "#.........#",
+                "#.........#",
+                "####...####");
+        private static final Icon CLOCK = pix(ACCENT,
+                "...#####...",
+                ".##.....##.",
+                ".#...#...#.",
+                "#....#....#",
+                "#....#....#",
+                "#....####.#",
+                "#.........#",
+                "#.........#",
+                ".#.......#.",
+                ".##.....##.",
+                "...#####...");
+        private static final Icon REFRESH = pix(ACCENT,
+                "...#####.##",
+                ".###...####",
+                ".##......##",
+                "##.....####",
+                "##.........",
+                "##.......##",
+                "##.......##",
+                ".##.....##.",
+                ".###...###.",
+                "...#####...");
+        private static final Icon CROSS = pix(ACCENT,
+                ".....#.....",
+                "...#####...",
+                "..#..#..#..",
+                ".#...#...#.",
+                ".#.......#.",
+                "####.#.####",
+                ".#.......#.",
+                ".#...#...#.",
+                "..#..#..#..",
+                "...#####...",
+                ".....#.....");
+        private static final Icon MOVE = pix(ACCENT,
+                ".....#.....",
+                "....###....",
+                "...#####...",
+                ".....#.....",
+                ".#...#...#.",
+                "###########",
+                ".#...#...#.",
+                ".....#.....",
+                "...#####...",
+                "....###....",
+                ".....#.....");
+        private static final Icon CHESTPLATE = pix(ACCENT,
+                "###......###",
+                "#####..#####",
+                "############",
+                "############",
+                "###########.",
+                "..########..",
+                "..########..",
+                "..########..",
+                "..########..",
+                "..########..");
+        private static final Icon WARNING = pix(0xFFFF8A2A,
+                ".....##.....",
+                "....####....",
+                "....#..#....",
+                "...##..##...",
+                "...##..##...",
+                "..###..###..",
+                "..########..",
+                ".####..####.",
+                ".####..####.",
+                "############");
+        private static final Icon BOLT = pix(ACCENT,
+                ".....####",
+                "....####.",
+                "...####..",
+                "..####...",
+                ".########",
+                "....####.",
+                "...###...",
+                "..###....",
+                "..#......",
+                ".........");
+        private static final Icon NOTE = pix(ACCENT,
+                "....#######",
+                "....#######",
+                "....#.....#",
+                "....#.....#",
+                "....#.....#",
+                "....#.....#",
+                ".####..####",
+                "#####.#####",
+                ".###...###.");
+        private static final Icon NEXT = pix(ACCENT,
+                "##...##....",
+                "###..###...",
+                ".###..###..",
+                "..###..###.",
+                "...###..###",
+                "..###..###.",
+                ".###..###..",
+                "###..###...",
+                "##...##....");
+        private static final Icon HOURGLASS = pix(0xFFE8D2A8,
+                "###########",
+                ".#########.",
+                ".#.......#.",
+                ".##.....##.",
+                "..##...##..",
+                "...##.##...",
+                "....###....",
+                "...##.##...",
+                "..##.#.##..",
+                ".##.###.##.",
+                ".#########.",
+                "###########");
+        private static final Icon RING = pix(ACCENT,
+                "...#####...",
+                ".###...###.",
+                ".#..###..#.",
+                "#..#...#..#",
+                "#..#.#.#..#",
+                "#..#...#..#",
+                ".#..###..#.",
+                ".###...###.",
+                "...#####...");
     }
 
     // ---------- Privater Chat ----------
@@ -1906,6 +2171,30 @@ public class TryCore implements ClientModInitializer {
             "^\\s*(?<badge>[^\\x00-\\x7F»]{1,8}|[^\\w\\s]{0,3}\\s*MSG)\\s*an (?<name>[.*]?\\w{1,16}) » (?<text>.*)$");
     private static final Pattern MSG_PLAIN = Pattern.compile(
             "^\\s*(?:\\x{C00CA}|[^\\w\\s]{0,3}\\s*MSG)\\s*(?<name>[.*]?\\w{1,16}) » (?<text>.*)$");
+
+    private record Tone(String de, String en, java.util.function.Supplier<net.minecraft.sounds.SoundEvent> sound,
+                        float pitch) {}
+
+    private static final Tone[] TONES = {
+            new Tone("Pling", "Pling", () -> SoundEvents.EXPERIENCE_ORB_PICKUP, 1.4f),
+            new Tone("Glocke", "Bell", () -> SoundEvents.NOTE_BLOCK_BELL.value(), 1.2f),
+            new Tone("Klangspiel", "Chime", () -> SoundEvents.NOTE_BLOCK_CHIME.value(), 1.2f),
+            new Tone("Harfe", "Harp", () -> SoundEvents.NOTE_BLOCK_HARP.value(), 1.4f),
+            new Tone("Xylofon", "Xylophone", () -> SoundEvents.NOTE_BLOCK_XYLOPHONE.value(), 1.3f),
+            new Tone("8-Bit", "8-bit", () -> SoundEvents.NOTE_BLOCK_BIT.value(), 1.4f),
+            new Tone("Kristall", "Crystal", () -> SoundEvents.AMETHYST_BLOCK_CHIME, 1.2f),
+            new Tone("Level up", "Level up", () -> SoundEvents.PLAYER_LEVELUP, 1.5f),
+            new Tone("Treffer", "Hit", () -> SoundEvents.ARROW_HIT_PLAYER, 1.0f),
+            new Tone("Dorfbewohner", "Villager", () -> SoundEvents.VILLAGER_YES, 1.1f)};
+
+    private static int toneIndex() {
+        return Math.floorMod(settings.msgTone, TONES.length);
+    }
+
+    private static void playTone(LocalPlayer player) {
+        Tone tone = TONES[toneIndex()];
+        player.playSound(tone.sound().get(), 1f, tone.pitch());
+    }
 
     private static final Pattern TPA_TO_ME = Pattern.compile("^.{0,12}»\\s*[.*]?\\w{1,16} hat dir eine TPA geschickt");
     private static String msgName;    // Gegenüber der gerade gelesenen MSG
@@ -2672,7 +2961,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.23.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.24.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2733,7 +3022,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.23.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.24.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
