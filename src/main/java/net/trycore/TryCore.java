@@ -2626,10 +2626,6 @@ public class TryCore implements ClientModInitializer {
         int left = (int) (cx - total / 2f) - 8, right = (int) (cx + total / 2f) + 8;
         g.fill(left - line, y + 3, left, y + 4, withAlpha(0x2E86FF, (int) (255 * hello)));
         g.fill(right, y + 3, right + line, y + 4, withAlpha(0x2E86FF, (int) (255 * hello)));
-        if (client.player != null) {
-            String name = client.player.getName().getString();
-            g.text(font, name, (int) (cx - font.width(name) / 2f), y + 14, withAlpha(0x5AB4FF, (int) (255 * hello)));
-        }
     }
 
     private static void drawHud(GuiGraphicsExtractor g) {
@@ -3126,7 +3122,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.26.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.26.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3187,7 +3183,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.26.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.26.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
