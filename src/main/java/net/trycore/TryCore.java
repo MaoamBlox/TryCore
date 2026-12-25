@@ -113,6 +113,7 @@ public class TryCore implements ClientModInitializer {
             msgName = null;
             msgOwn = false;
             boolean msg = onTryCity() && readServerMsg(plain);
+            Extras.chat(plain, msg);
             // Ton bei neuer MSG oder TPA-Anfrage
             if (settings.msgSound && onTryCity() && ((msg && !msgOwn) || TPA_TO_ME.matcher(plain).find())) {
                 LocalPlayer me = Minecraft.getInstance().player;
@@ -126,6 +127,24 @@ public class TryCore implements ClientModInitializer {
             }
             return true;
         });
+        ClientReceiveMessageEvents.ALLOW_CHAT.register((message, signed, sender, params, time) -> {
+            Extras.chat(message.getString().replaceAll("§.", ""), false);
+            return true;
+        });
+        PURPLE = Extras.accent();
+        ClientTickEvents.END_CLIENT_TICK.register(Extras::tick);
+        HudElementRegistry.replaceElement(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CROSSHAIR,
+                original -> (graphics, delta) -> {
+                    Minecraft client = Minecraft.getInstance();
+                    if (!settings.crosshair || !client.options.getCameraType().isFirstPerson()) {
+                        original.extractRenderState(graphics, delta);
+                        return;
+                    }
+                    // Größe in echten Bildschirmpixeln, unabhängig von der GUI-Skalierung
+                    Extras.crosshair(graphics, client.getWindow().getGuiScaledWidth() / 2f,
+                            client.getWindow().getGuiScaledHeight() / 2f,
+                            settings.crossSize / (float) client.getWindow().getGuiScale());
+                });
         ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) ->
                 overlay || !settings.chatTimes ? message
                         : Component.literal("§8[" + clockNow() + "] §r").append(message));
@@ -138,6 +157,7 @@ public class TryCore implements ClientModInitializer {
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("trycore", "hud"),
                 (graphics, delta) -> {
                     drawHud(graphics);
+                    Extras.hud(graphics);
                     drawIntro(graphics);
                     // Beim Verschieben zeichnet das Menü den Chat selbst
                     if (!(currentScreen() instanceof ChatMoveScreen)) drawPrivateChat(graphics, false);
@@ -177,6 +197,10 @@ public class TryCore implements ClientModInitializer {
                 }
                 if (s instanceof EffectMoveScreen effectMove) {
                     effectMove.draw(graphics, mouseX, mouseY);
+                    return;
+                }
+                if (s instanceof Extras.SalesMoveScreen salesMove) {
+                    salesMove.draw(graphics, mouseX, mouseY);
                     return;
                 }
                 // TryCore-Menü
@@ -533,8 +557,8 @@ public class TryCore implements ClientModInitializer {
         private long playAt = -1;
         private long lastFrame;
         private boolean wasDown = true;   // der Klick, der das Menü geöffnet hat, zählt nicht
-        private boolean down, clicked;
-        private double mx, my, lastTurnX = -1;
+        boolean down, clicked;
+        double mx, my, lastTurnX = -1;
         private String dragging;          // welcher Regler gezogen wird
         private int editing = -1;         // welches Farbfeld getippt wird
         private String typed = "";
@@ -581,12 +605,16 @@ public class TryCore implements ClientModInitializer {
 
         private int color(int i) {
             if (i == 4) return settings.ringColor;
+            if (i == 5) return settings.outlineColor;
+            if (i == 6) return settings.crossColor;
             return i == 0 ? settings.popColor1 : i == 1 ? settings.popColor2
                     : i == 2 ? settings.popFill : settings.popOutline;
         }
 
         private void setColor(int i, int value) {
             if (i == 4) settings.ringColor = value;
+            else if (i == 5) settings.outlineColor = value;
+            else if (i == 6) settings.crossColor = value;
             else if (i == 0) settings.popColor1 = value;
             else if (i == 1) settings.popColor2 = value;
             else if (i == 2) settings.popFill = value;
@@ -829,7 +857,7 @@ public class TryCore implements ClientModInitializer {
 
         // ---------- Bausteine ----------
 
-        private boolean over(int x, int y, int w, int h) {
+        boolean over(int x, int y, int w, int h) {
             return mx >= x && mx < x + w && my >= y && my < y + h;
         }
 
@@ -923,7 +951,7 @@ public class TryCore implements ClientModInitializer {
 
         /** Oben stehende Farben bekommen die Auswahl darunter, untere darüber. */
         private int pickerY() {
-            return picking == 4 ? 92 : picking < 2 ? 116 : 42;
+            return picking == 4 ? 92 : picking == 5 ? 68 : picking == 6 ? 148 : picking < 2 ? 116 : 42;
         }
 
         private void picker(GuiGraphicsExtractor g) {
@@ -1094,6 +1122,96 @@ public class TryCore implements ClientModInitializer {
         }
     }
 
+    /** Block-Umriss und das selbst gemalte Fadenkreuz. */
+    private static final class LookScreen extends PopScreen {
+        private static final int GX = 366, GY = 40, CELL = 13;
+        private Character painting;     // beim Ziehen: malen oder löschen
+
+        @Override
+        void content(GuiGraphicsExtractor g) {
+            frame(g);
+            big(g, t("BLOCK-UMRISS", "BLOCK OUTLINE"), 12, 7);
+            g.fill(8, 21, 332, 22, 0xFF5A2A78);
+            g.text(font, t("Eigener Umriss", "Own outline"), 12, 31, 0xFFD8D3E0);
+            if (pill(g, 293, 28, settings.blockOutline)) {
+                settings.blockOutline = !settings.blockOutline;
+                settings.save();
+            }
+            colorRow(g, t("Farbe", "Colour"), 51, 5);
+            g.text(font, t("Dicke", "Width"), 12, 73, 0xFFD8D3E0);
+            settings.outlineWidth = (int) slider(g, "outline", 73, 1, 8, 1, settings.outlineWidth);
+            right(g, settings.outlineWidth + " px", 321, 73);
+
+            big(g, t("FADENKREUZ", "CROSSHAIR"), 12, 93);
+            g.fill(8, 107, 332, 108, 0xFF5A2A78);
+            g.text(font, t("Eigenes Fadenkreuz", "Own crosshair"), 12, 117, 0xFFD8D3E0);
+            if (pill(g, 293, 114, settings.crosshair)) {
+                settings.crosshair = !settings.crosshair;
+                settings.save();
+            }
+            colorRow(g, t("Farbe", "Colour"), 137, 6);
+            g.text(font, t("Größe", "Size"), 12, 159, 0xFFD8D3E0);
+            settings.crossSize = (int) slider(g, "cross", 159, 1, 8, 1, settings.crossSize);
+            right(g, settings.crossSize + " px", 321, 159);
+            g.text(font, t("Schwarzer Rand", "Black border"), 12, 181, 0xFFD8D3E0);
+            if (pill(g, 293, 178, settings.crossOutline)) {
+                settings.crossOutline = !settings.crossOutline;
+                settings.save();
+            }
+            g.text(font, t("Vorlagen:", "Presets:"), 12, 204, 0xFFD8D3E0);
+            String[] names = {"Plus", t("Punkt", "Dot"), t("Kreis", "Circle"), "T", "X", t("Leer", "Empty")};
+            for (int i = 0; i < names.length; i++) {
+                if (button(g, names[i], 12 + i * 53, 216, 50, false, 0xFFD455EA)) {
+                    settings.crossPixels = Extras.preset(i);
+                    settings.save();
+                }
+            }
+            if (button(g, t("Zurück", "Back"), 12, 275, 50, false, 0xFFD455EA)) {
+                later(TryCore::openMenu);
+            }
+
+            // Malfeld
+            big(g, t("SELBST MALEN", "PAINT IT"), 366, 7);
+            g.text(font, t("Klicken und ziehen", "Click and drag"), 366, 26, 0xFF9A93A6);
+            if (settings.crossPixels == null || settings.crossPixels.length() != Extras.GRID * Extras.GRID) {
+                settings.crossPixels = Extras.preset(0);
+            }
+            char[] pixels = settings.crossPixels.toCharArray();
+            for (int y = 0; y < Extras.GRID; y++) {
+                for (int x = 0; x < Extras.GRID; x++) {
+                    int px = GX + x * CELL, py = GY + y * CELL, i = y * Extras.GRID + x;
+                    boolean center = x == 7 || y == 7;
+                    g.fill(px, py, px + CELL - 1, py + CELL - 1, pixels[i] == '#'
+                            ? 0xFF000000 | settings.crossColor : center ? 0xFF342B48 : 0xFF221C30);
+                }
+            }
+            if (!down) {
+                if (painting != null) settings.save();
+                painting = null;
+            } else if (mx >= GX && my >= GY && mx < GX + Extras.GRID * CELL && my < GY + Extras.GRID * CELL) {
+                int i = (int) (my - GY) / CELL * Extras.GRID + (int) (mx - GX) / CELL;
+                if (clicked) painting = pixels[i] == '#' ? '.' : '#';
+                if (painting != null) {
+                    pixels[i] = painting;
+                    settings.crossPixels = new String(pixels);
+                }
+            }
+            // Vorschau
+            box(g, 366, 240, 194, 54, 0xFF6E8FB8, 0xFF5A2A78);
+            Extras.crosshair(g, 463, 267, 3);
+        }
+    }
+
+    static void openMenu() {
+        openScreen(new SettingsScreen());
+    }
+
+    static void replaceSettings(com.google.gson.JsonObject json) {
+        settings = new Gson().fromJson(json, Settings.class);
+        settings.save();
+        PURPLE = Extras.accent();
+    }
+
     private static Runnable pending;
 
     private static void later(Runnable action) {
@@ -1109,7 +1227,8 @@ public class TryCore implements ClientModInitializer {
     private static float dragX, dragY;
 
     private static final int WHITE = 0xFFEEEEEE, GRAY = 0xFF9A9AA5, GOLD = 0xFFFFC233,
-            GREEN = 0xFF55F555, RED = 0xFFFF6E64, AQUA = 0xFF45D8FF, PURPLE = 0xFF9B4DDB;
+            GREEN = 0xFF55F555, RED = 0xFFFF6E64, AQUA = 0xFF45D8FF;
+    private static int PURPLE = 0xFF9B5CF0;
 
     /** Eigenes Fenster, immer links. */
     private static void drawPanel(GuiGraphicsExtractor g, int screenW, int screenH, int mouseX, String name,
@@ -1315,10 +1434,10 @@ public class TryCore implements ClientModInitializer {
         return renamed || (model != null && !model.toString().equals(id));
     }
 
-    private static Settings settings;
+    static Settings settings;
 
     /** Einstellungen in config/trycore-settings.json. */
-    private static final class Settings {
+    static final class Settings {
         boolean enabled = true;
         boolean history = true;
         int size = 100;
@@ -1336,6 +1455,25 @@ public class TryCore implements ClientModInitializer {
         boolean chatSplit = true;
         boolean quickReply = true;
         boolean msgSound = true;
+        int theme = 0;
+        boolean nameAlarm = true;
+        String nameWords = "";
+        boolean salesTracker = true;
+        String salesDay = "";
+        double salesMoney = 0;
+        long salesItems = 0;
+        double salesX = -1;
+        double salesY = -1;
+        String notes = "";
+        List<Extras.QuickCommand> commands = new ArrayList<>();
+        boolean blockOutline = false;
+        int outlineColor = 0x45D8FF;
+        int outlineWidth = 3;
+        boolean crosshair = false;
+        int crossColor = 0x00FF88;
+        int crossSize = 3;
+        boolean crossOutline = true;
+        String crossPixels = "";
         boolean joinAnim = true;
         int msgTone = 0;
         boolean dropGuardOn = true;
@@ -1423,7 +1561,8 @@ public class TryCore implements ClientModInitializer {
     private static final class SettingsScreen extends Screen {
         private static final int PW = 376, PH = 336;
         private static final int BACK = 0xF7121016, HOVER = 0xFF211C2B, LINE = 0xFF2E2839,
-                ACCENT = 0xFF9B5CF0, TEXT = 0xFFF0ECF6, DIM = 0xFF8F889C, SELECTED = 0xFF2E1A52;
+                TEXT = 0xFFF0ECF6, DIM = 0xFF8F889C;
+        private static int ACCENT = 0xFF9B5CF0, SELECTED = 0xFF2E1A52;
 
         private boolean wasDown = true;   // der Klick, der das Menü geöffnet hat, zählt nicht
         private boolean clicked;
@@ -1440,6 +1579,8 @@ public class TryCore implements ClientModInitializer {
         }
 
         void drawMenu(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+            ACCENT = Extras.accent();
+            SELECTED = Extras.theme().selected();
             // Gewählte Fenstergröße, aber nie größer als der Bildschirm
             float scale = Math.min(settings.menuSize / 100f, Math.min((width - 8f) / PW, (height - 8f) / PH));
             float ox = (width - PW * scale) / 2, oy = (height - PH * scale) / 2;
@@ -1461,6 +1602,7 @@ public class TryCore implements ClientModInitializer {
                 case 2 -> pvp(g);
                 case 3 -> chat(g);
                 case 4 -> general(g);
+                case 5 -> extras(g);
                 default -> prices(g);
             }
             done(g);
@@ -1503,12 +1645,13 @@ public class TryCore implements ClientModInitializer {
             g.fill(1, 34, PW - 1, 35, ACCENT);
 
             // Kategorien
-            String[] tabs = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General")};
+            String[] tabs = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General"),
+                    "Extras"};
             for (int i = 0; i < tabs.length; i++) {
-                int x = 8 + i * 72;
-                boolean active = settingsTab == i, hover = over(x, 39, 72, 19);
-                if (active || hover) PopScreen.box(g, x + 2, 39, 68, 19, active ? SELECTED : HOVER, active ? ACCENT : LINE);
-                g.text(font, tabs[i], x + 36 - font.width(tabs[i]) / 2, 45, active ? ACCENT : TEXT);
+                int x = 8 + i * 60;
+                boolean active = settingsTab == i, hover = over(x, 39, 60, 19);
+                if (active || hover) PopScreen.box(g, x + 1, 39, 58, 19, active ? SELECTED : HOVER, active ? ACCENT : LINE);
+                g.text(font, tabs[i], x + 30 - font.width(tabs[i]) / 2, 45, active ? ACCENT : TEXT);
                 if (hover && clicked) {
                     settingsTab = i;
                     clicked = false;
@@ -1786,6 +1929,93 @@ public class TryCore implements ClientModInitializer {
                     startIntro();
                 });
             }
+            Extras.Theme theme = Extras.theme();
+            if (tile(g, 8, rowY(3), 360, FRAME, t("Farbthema: ", "Theme: ") + t(theme.de(), theme.en()),
+                    t("Klick für die nächste Farbe", "Click for the next colour"), null,
+                    t("Ändert die Farbe von Menü und Fenstern.", "Changes the colour of menu and windows."))) {
+                settings.theme = Math.floorMod(settings.theme + 1, Extras.THEMES.length);
+                settings.save();
+                PURPLE = Extras.accent();
+            }
+            if (tile(g, 8, rowY(4), 178, EXPAND, t("Exportieren", "Export"),
+                    t("In Zwischenablage", "To clipboard"), null,
+                    t("Ohne Notizen und Schnellbefehle.", "Without notes and quick commands."))) {
+                Extras.exportSettings();
+            }
+            if (tile(g, 190, rowY(4), 178, SHRINK, t("Importieren", "Import"),
+                    t("Aus Zwischenablage", "From clipboard"), null,
+                    t("Vorher den Text eines Freundes", "Copy a friend's text first,"),
+                    t("kopieren (Strg+C).", "then click here."))) {
+                Extras.importSettings();
+            }
+            g.text(font, Extras.status, 188 - font.width(Extras.status) / 2, rowY(5) + 8, ACCENT);
+        }
+
+        // ---------- Kategorie Extras ----------
+
+        private void extras(GuiGraphicsExtractor g) {
+            if (tile(g, 8, rowY(0), 178, BELL, t("Namens-Alarm", "Name alert"), onOff(settings.nameAlarm), null,
+                    t("Ton, wenn jemand deinen Namen", "Sound when someone writes"),
+                    t("in den Chat schreibt.", "your name in chat."))) {
+                settings.nameAlarm = !settings.nameAlarm;
+                settings.save();
+            }
+            if (tile(g, 190, rowY(0), 178, TAG, t("Alarm-Wörter", "Alert words"),
+                    t("Weitere Wörter", "More words"), null, t("Zusätzlich zu deinem Namen.", "Besides your name."))) {
+                later(() -> openScreen(new Extras.WordsScreen()));
+            }
+            if (tile(g, 8, rowY(1), 178, DOLLAR, t("Verkaufs-Tracker", "Sales tracker"),
+                    onOff(settings.salesTracker), null,
+                    t("Zeigt, was du heute mit", "Shows what you earned"),
+                    t("/sell verdient hast.", "with /sell today."))) {
+                settings.salesTracker = !settings.salesTracker;
+                settings.save();
+            }
+            if (tile(g, 190, rowY(1), 178, MOVE, t("Verschieben", "Move"), t("Tracker ziehen", "Drag tracker"), null,
+                    t("Den Verkaufs-Tracker verschieben.", "Move the sales tracker."))) {
+                later(() -> openScreen(new Extras.SalesMoveScreen()));
+            }
+            if (tile(g, 8, rowY(2), 178, REFRESH, t("Tracker leeren", "Clear tracker"), t("Heute auf 0", "Today to 0"),
+                    null, t("Setzt die Zahlen von heute zurück.", "Resets today's numbers."))) {
+                settings.salesMoney = 0;
+                settings.salesItems = 0;
+                settings.save();
+            }
+            if (tile(g, 190, rowY(2), 178, BUBBLE, t("Chat-Suche", "Chat search"), t("Alte Nachrichten", "Old messages"),
+                    null, t("Durchsucht den Chat seit", "Searches the chat since"),
+                    t("dem Start von Minecraft.", "Minecraft started."))) {
+                later(() -> openScreen(new Extras.SearchScreen()));
+            }
+            if (tile(g, 8, rowY(3), 178, ENVELOPE, t("Notizblock", "Notepad"), t("Eigene Notizen", "Your notes"), null,
+                    t("12 Zeilen, wird gespeichert.", "12 lines, saved."))) {
+                later(() -> openScreen(new Extras.NotesScreen()));
+            }
+            if (tile(g, 190, rowY(3), 178, BOLT, t("Schnellbefehle", "Quick commands"),
+                    t("Eigene Tasten", "Own keys"), null,
+                    t("Bis zu 8 Befehle auf Tasten legen,", "Put up to 8 commands on keys,"),
+                    t("z. B. /sell oder /home.", "e.g. /sell or /home."))) {
+                later(() -> openScreen(new Extras.CommandScreen()));
+            }
+            if (tile(g, 8, rowY(4), 178, FRAME, t("Block-Umriss", "Block outline"), onOff(settings.blockOutline), null,
+                    t("Farbiger Rahmen um den Block,", "Coloured frame around the block"),
+                    t("den du ansiehst.", "you look at."))) {
+                settings.blockOutline = !settings.blockOutline;
+                settings.save();
+            }
+            if (tile(g, 190, rowY(4), 178, CROSS, t("Fadenkreuz", "Crosshair"), onOff(settings.crosshair), null,
+                    t("Dein selbst gemaltes Fadenkreuz.", "Your own painted crosshair."))) {
+                settings.crosshair = !settings.crosshair;
+                settings.save();
+            }
+            if (tile(g, 8, rowY(5), 360, RING, t("Umriss & Fadenkreuz gestalten...", "Design outline & crosshair..."),
+                    t("Farbe, Größe und selbst malen", "Colour, size and painting"), null,
+                    t("Öffnet das Gestaltungs-Fenster.", "Opens the design window."))) {
+                later(() -> openScreen(new LookScreen()));
+            }
+        }
+
+        private static String onOff(boolean on) {
+            return on ? t("AN", "ON") : t("AUS", "OFF");
         }
 
         private void done(GuiGraphicsExtractor g) {
@@ -1876,7 +2106,8 @@ public class TryCore implements ClientModInitializer {
                 for (int y = 0; y < rows.length; y++) {
                     for (int x = 0; x < rows[y].length(); x++) {
                         if (rows[y].charAt(x) == '#') {
-                            g.fill(left + x * 2, top + y * 2, left + x * 2 + 2, top + y * 2 + 2, color);
+                            g.fill(left + x * 2, top + y * 2, left + x * 2 + 2, top + y * 2 + 2,
+                                    color == 0 ? ACCENT : color);
                         }
                     }
                 }
@@ -1909,7 +2140,7 @@ public class TryCore implements ClientModInitializer {
             };
         }
 
-        private static final Icon GEAR = pix(ACCENT,
+        private static final Icon GEAR = pix(0,
                 "....##....",
                 ".##.##.##.",
                 ".########.",
@@ -1920,7 +2151,7 @@ public class TryCore implements ClientModInitializer {
                 ".########.",
                 ".##.##.##.",
                 "....##....");
-        private static final Icon ENVELOPE = pix(ACCENT,
+        private static final Icon ENVELOPE = pix(0,
                 "############",
                 "##........##",
                 "#.##....##.#",
@@ -1929,7 +2160,7 @@ public class TryCore implements ClientModInitializer {
                 "#..........#",
                 "#..........#",
                 "############");
-        private static final Icon BUBBLE = pix(ACCENT,
+        private static final Icon BUBBLE = pix(0,
                 "############",
                 "############",
                 "############",
@@ -1940,7 +2171,7 @@ public class TryCore implements ClientModInitializer {
                 "..###.......",
                 "..##........",
                 "..#.........");
-        private static final Icon BELL = pix(ACCENT,
+        private static final Icon BELL = pix(0,
                 ".....##.....",
                 "...######...",
                 "..########..",
@@ -1962,7 +2193,7 @@ public class TryCore implements ClientModInitializer {
                 "############",
                 ".....##.....",
                 "....####....");
-        private static final Icon DOLLAR = pix(ACCENT,
+        private static final Icon DOLLAR = pix(0,
                 "....##....",
                 "..######..",
                 ".##.##.##.",
@@ -1973,7 +2204,7 @@ public class TryCore implements ClientModInitializer {
                 ".##.##.##.",
                 "..######..",
                 "....##....");
-        private static final Icon TAG = pix(ACCENT,
+        private static final Icon TAG = pix(0,
                 "#######.....",
                 "########....",
                 "##..#####...",
@@ -1985,7 +2216,7 @@ public class TryCore implements ClientModInitializer {
                 "....######..",
                 ".....####...",
                 "......##....");
-        private static final Icon SHIELD = pix(ACCENT,
+        private static final Icon SHIELD = pix(0,
                 "############",
                 "############",
                 "#####..#####",
@@ -1997,7 +2228,7 @@ public class TryCore implements ClientModInitializer {
                 "...######...",
                 "....####....",
                 ".....##.....");
-        private static final Icon BARS = pix(ACCENT,
+        private static final Icon BARS = pix(0,
                 "........###",
                 "........###",
                 "....###.###",
@@ -2007,7 +2238,7 @@ public class TryCore implements ClientModInitializer {
                 "###.###.###",
                 "###.###.###",
                 "###.###.###");
-        private static final Icon SHRINK = pix(ACCENT,
+        private static final Icon SHRINK = pix(0,
                 "##.......##",
                 ".##.....##.",
                 "..##.#.##..",
@@ -2019,7 +2250,7 @@ public class TryCore implements ClientModInitializer {
                 "..##.#.##..",
                 ".##.....##.",
                 "##.......##");
-        private static final Icon EXPAND = pix(ACCENT,
+        private static final Icon EXPAND = pix(0,
                 "#####.#####",
                 "##.......##",
                 "#.#.....#.#",
@@ -2031,7 +2262,7 @@ public class TryCore implements ClientModInitializer {
                 "#.#.....#.#",
                 "##.......##",
                 "#####.#####");
-        private static final Icon FRAME = pix(ACCENT,
+        private static final Icon FRAME = pix(0,
                 "####...####",
                 "#.........#",
                 "#.........#",
@@ -2042,7 +2273,7 @@ public class TryCore implements ClientModInitializer {
                 "#.........#",
                 "#.........#",
                 "####...####");
-        private static final Icon CLOCK = pix(ACCENT,
+        private static final Icon CLOCK = pix(0,
                 "...#####...",
                 ".##.....##.",
                 ".#...#...#.",
@@ -2054,7 +2285,7 @@ public class TryCore implements ClientModInitializer {
                 ".#.......#.",
                 ".##.....##.",
                 "...#####...");
-        private static final Icon REFRESH = pix(ACCENT,
+        private static final Icon REFRESH = pix(0,
                 "...#####.##",
                 ".###...####",
                 ".##......##",
@@ -2065,7 +2296,7 @@ public class TryCore implements ClientModInitializer {
                 ".##.....##.",
                 ".###...###.",
                 "...#####...");
-        private static final Icon CROSS = pix(ACCENT,
+        private static final Icon CROSS = pix(0,
                 ".....#.....",
                 "...#####...",
                 "..#..#..#..",
@@ -2077,7 +2308,7 @@ public class TryCore implements ClientModInitializer {
                 "..#..#..#..",
                 "...#####...",
                 ".....#.....");
-        private static final Icon MOVE = pix(ACCENT,
+        private static final Icon MOVE = pix(0,
                 ".....#.....",
                 "....###....",
                 "...#####...",
@@ -2089,7 +2320,7 @@ public class TryCore implements ClientModInitializer {
                 "...#####...",
                 "....###....",
                 ".....#.....");
-        private static final Icon CHESTPLATE = pix(ACCENT,
+        private static final Icon CHESTPLATE = pix(0,
                 "###......###",
                 "#####..#####",
                 "############",
@@ -2111,7 +2342,7 @@ public class TryCore implements ClientModInitializer {
                 ".####..####.",
                 ".####..####.",
                 "############");
-        private static final Icon BOLT = pix(ACCENT,
+        private static final Icon BOLT = pix(0,
                 ".....####",
                 "....####.",
                 "...####..",
@@ -2122,7 +2353,7 @@ public class TryCore implements ClientModInitializer {
                 "..###....",
                 "..#......",
                 ".........");
-        private static final Icon NOTE = pix(ACCENT,
+        private static final Icon NOTE = pix(0,
                 "....#######",
                 "....#######",
                 "....#.....#",
@@ -2132,7 +2363,7 @@ public class TryCore implements ClientModInitializer {
                 ".####..####",
                 "#####.#####",
                 ".###...###.");
-        private static final Icon NEXT = pix(ACCENT,
+        private static final Icon NEXT = pix(0,
                 "##...##....",
                 "###..###...",
                 ".###..###..",
@@ -2155,7 +2386,7 @@ public class TryCore implements ClientModInitializer {
                 ".##.###.##.",
                 ".#########.",
                 "###########");
-        private static final Icon RING = pix(ACCENT,
+        private static final Icon RING = pix(0,
                 "...#####...",
                 ".###...###.",
                 ".#..###..#.",
@@ -2392,8 +2623,8 @@ public class TryCore implements ClientModInitializer {
         g.pose().translate(x, y);
         g.pose().scale(scale, scale);
         g.fill(0, 0, width, height, 0x90000000);
-        g.fill(0, 0, width, 1, 0xFF9B5CF0);
-        g.text(font, t("Privat: MSG & TPA", "Private: MSG & TPA"), 4, 3, 0xFF9B5CF0);
+        g.fill(0, 0, width, 1, Extras.accent());
+        g.text(font, t("Privat: MSG & TPA", "Private: MSG & TPA"), 4, 3, Extras.accent());
         int rowY = 14, index = 0;
         for (FormattedCharSequence row : rows) {
             g.text(font, row, 4, rowY, 0xFFFFFFFF);
@@ -2477,7 +2708,7 @@ public class TryCore implements ClientModInitializer {
         int width = client.font.width(text) + 10;
         int x = (screen.width - width) / 2;
         g.nextStratum();
-        PopScreen.box(g, x, 3, width, 15, 0xE6121016, 0xFF9B5CF0);
+        PopScreen.box(g, x, 3, width, 15, 0xE6121016, Extras.accent());
         g.text(client.font, text, x + 5, 7, GOLD);
     }
 
@@ -2817,7 +3048,7 @@ public class TryCore implements ClientModInitializer {
 
         void draw(GuiGraphicsExtractor g, int mouseX, int mouseY) {
             drawTotems(g);
-            PopScreen.box(g, totemX - 2, totemY - 2, TOTEM_W + 4, TOTEM_H + 4, 0, 0xFF9B5CF0);
+            PopScreen.box(g, totemX - 2, totemY - 2, TOTEM_W + 4, TOTEM_H + 4, 0, Extras.accent());
             boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
                     GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
             if (down && !wasDown && mouseX >= totemX - 2 && mouseX < totemX + TOTEM_W + 2
@@ -3030,7 +3261,7 @@ public class TryCore implements ClientModInitializer {
 
     // Ab 26.2 liegt das offene Menü in "gui", davor direkt in Minecraft.
     // Per Reflection läuft derselbe Code auf allen Versionen.
-    private static Screen currentScreen() {
+    static Screen currentScreen() {
         Minecraft client = Minecraft.getInstance();
         try {
             try {
@@ -3065,11 +3296,11 @@ public class TryCore implements ClientModInitializer {
         return german() ? de : en;
     }
 
-    private static Locale locale() {
+    static Locale locale() {
         return german() ? Locale.GERMANY : Locale.US;
     }
 
-    private static boolean onTryCity() {
+    static boolean onTryCity() {
         ServerData server = Minecraft.getInstance().getCurrentServer();
         return server != null && server.ip.toLowerCase(Locale.ROOT).contains("trycity.net");
     }
@@ -3122,7 +3353,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.26.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.27.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3183,7 +3414,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.26.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.27.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
