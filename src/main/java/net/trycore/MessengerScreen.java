@@ -16,7 +16,7 @@ public class MessengerScreen extends Screen {
     private EditBox input;
 
     public MessengerScreen() {
-        super(Component.literal("TryCore Nachrichten"));
+        super(Component.literal(TryCore.t("TryCore Nachrichten", "TryCore Messages")));
     }
 
     @Override
@@ -39,7 +39,8 @@ public class MessengerScreen extends Screen {
         int left = 120;
         int w = Math.max(100, width - left - 10);
         addRenderableWidget(new StringWidget(left, 10, w, 12,
-                Component.literal(selected == null ? "Noch keine Nachrichten" : "Chat mit " + selected), font));
+                Component.literal(selected == null ? TryCore.t("Noch keine Nachrichten", "No messages yet")
+                        : TryCore.t("Chat mit ", "Chat with ") + selected), font));
         if (selected == null) return;
 
         // Lange Nachrichten auf mehrere Zeilen verteilen
@@ -59,12 +60,12 @@ public class MessengerScreen extends Screen {
             rowY += 11;
         }
 
-        input = new EditBox(font, left, height - 30, w - 65, 20, Component.literal("Nachricht"));
+        input = new EditBox(font, left, height - 30, w - 65, 20, Component.literal(TryCore.t("Nachricht", "Message")));
         input.setMaxLength(200);
         input.setValue(draft);
         input.setResponder(s -> draft = s);
         addRenderableWidget(input);
-        addRenderableWidget(Button.builder(Component.literal("Senden"), b -> send())
+        addRenderableWidget(Button.builder(Component.literal(TryCore.t("Senden", "Send")), b -> send())
                 .bounds(left + w - 60, height - 30, 60, 20).build());
         setInitialFocus(input);
     }

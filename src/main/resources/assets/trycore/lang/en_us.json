@@ -1,1 +1,5 @@
-{ "key.trycore.messages": "TryCore: Nachrichten öffnen" }
+{
+  "key.category.trycore.trycore": "TryCore",
+  "key.trycore.settings": "TryCore: Settings",
+  "key.trycore.messages": "TryCore: Open messages"
+}

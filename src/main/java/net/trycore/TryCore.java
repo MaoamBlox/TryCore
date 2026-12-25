@@ -59,6 +59,7 @@ import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.core.registries.BuiltInRegistries;
 
@@ -69,21 +70,25 @@ public class TryCore implements ClientModInitializer {
     public void onInitializeClient() {
         config = Config.load();
 
+        // Eigene Überschrift "TryCore" in der Tastenbelegung
+        KeyMapping.Category category = KeyMapping.Category.register(
+                Identifier.fromNamespaceAndPath("trycore", "trycore"));
+
         KeyMapping open = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("key.trycore.messages", InputConstants.KEY_G, KeyMapping.Category.MISC));
+                new KeyMapping("key.trycore.messages", InputConstants.KEY_G, category));
 
         settings = Settings.load();
         // 162 ist auf deutschen Tastaturen die Taste < neben Y
         menuKey = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("TryCore: Einstellungen", 162, KeyMapping.Category.MISC));
+                new KeyMapping("key.trycore.settings", 162, category));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (menuKey.consumeClick()) {
-                if (client.gui.screen() == null) client.gui.setScreen(new SettingsScreen());
+                if (currentScreen() == null) openScreen(new SettingsScreen());
             }
             if (onTryCity()) Prices.refreshIfNeeded();
             while (open.consumeClick()) {
-                if (client.gui.screen() == null) client.gui.setScreen(new MessengerScreen());
+                if (currentScreen() == null) openScreen(new MessengerScreen());
             }
         });
 
@@ -100,6 +105,11 @@ public class TryCore implements ClientModInitializer {
 
         // Totem-Pop Effekte
         ClientTickEvents.END_CLIENT_TICK.register(TryCore::popTick);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            Runnable action = pending;
+            pending = null;
+            if (action != null) action.run();
+        });
 
         ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
             if (screen instanceof AbstractContainerScreen<?> inventory) guardInventory(inventory);
@@ -110,14 +120,17 @@ public class TryCore implements ClientModInitializer {
                     popScreen.drawExtras(graphics, mouseX, mouseY);
                     return;
                 }
-                // Vorschau im TryCore-Menü
+                // TryCore-Menü
                 if (s instanceof SettingsScreen menu) {
-                    if (!settings.enabled) return;
+                    menu.drawMenu(graphics, mouseX, mouseY);
+                    return;
+                }
+                if (s instanceof MoveScreen move) {
                     Prices.Price sample = Prices.get("minecraft:diamond");
                     if (sample == null) sample = new Prices.Price(40, 40);
-                    drawPanel(graphics, s.width, s.height, mouseX, "Vorschau: zieh mich",
+                    drawPanel(graphics, s.width, s.height, mouseX, t("Vorschau: zieh mich", "Preview: drag me"),
                             "minecraft:diamond", sample, Prices.history("minecraft:diamond"));
-                    drag(menu, mouseX, mouseY);
+                    drag(move, mouseX, mouseY);
                     return;
                 }
                 if (!settings.enabled) return;
@@ -149,7 +162,7 @@ public class TryCore implements ClientModInitializer {
         updateTotem(player);
         if (player == null) return;
         if (!held(client.options.keyDrop)) dropReleased = true;
-        if (client.gui.screen() != null || player.isSpectator()) return;
+        if (currentScreen() != null || player.isSpectator()) return;
 
         if (totemLocked()) {
             while (client.options.keySwapOffhand.consumeClick()) totemMessage(player);
@@ -226,7 +239,7 @@ public class TryCore implements ClientModInitializer {
     private static void totemMessage(LocalPlayer player) {
         long left = TOTEM_LOCK_MS - (System.currentTimeMillis() - totemSince);
         player.sendOverlayMessage(Component.literal(
-                "§6Totem gesperrt: noch " + Math.max(1, (left + 999) / 1000) + " s"));
+                t("§6Totem gesperrt: noch ", "§6Totem locked: ") + Math.max(1, (left + 999) / 1000) + " s"));
     }
 
     private static boolean isOffhand(LocalPlayer player, Slot slot) {
@@ -254,7 +267,7 @@ public class TryCore implements ClientModInitializer {
         armedItem = id;
         armedAt = now;
         dropReleased = false;
-        player.sendOverlayMessage(Component.literal("§eNochmal drücken zum Droppen"));
+        player.sendOverlayMessage(Component.literal(t("§eNochmal drücken zum Droppen", "§ePress again to drop")));
         return false;
     }
 
@@ -380,7 +393,6 @@ public class TryCore implements ClientModInitializer {
         return (Math.max(0, Math.min(255, alpha)) << 24) | (color & 0xFFFFFF);
     }
 
-    private static final String[] LOOKS = {"Gefüllt", "Umriss", "Beides"};
 
     /** Eigenes Fenster für die Pop-Effekte, selbst gezeichnet. Alle Maße in 592 x 303. */
     private static final class PopScreen extends Screen {
@@ -400,7 +412,7 @@ public class TryCore implements ClientModInitializer {
         private String typed = "";
 
         PopScreen() {
-            super(Component.literal("TryCore Pop-Effekte"));
+            super(Component.literal(t("TryCore Pop-Effekte", "TryCore Pop Effects")));
         }
 
         @Override
@@ -487,40 +499,40 @@ public class TryCore implements ClientModInitializer {
         }
 
         private void particles(GuiGraphicsExtractor g) {
-            big(g, "POP PARTICLES", 12, 7);
+            big(g, t("POP-PARTIKEL", "POP PARTICLES"), 12, 7);
             g.fill(8, 21, 332, 22, EDGE);
             totem(g, 12, 25);
-            g.text(font, "Show pop particles", 34, 29, TEXT);
+            g.text(font, t("Pop-Partikel zeigen", "Show pop particles"), 34, 29, TEXT);
             if (toggle(g, 29, settings.popParticles)) {
                 settings.popParticles = !settings.popParticles;
                 settings.save();
             }
-            g.text(font, "Own pop colours", 12, 51, TEXT);
+            g.text(font, t("Eigene Pop-Farben", "Own pop colours"), 12, 51, TEXT);
             if (toggle(g, 51, settings.popOwnColors)) {
                 settings.popOwnColors = !settings.popOwnColors;
                 settings.save();
             }
-            colorRow(g, "Colour 1", 73, 0);
-            colorRow(g, "Colour 2", 95, 1);
-            g.text(font, "Amount", 12, 118, TEXT);
+            colorRow(g, t("Farbe 1", "Colour 1"), 73, 0);
+            colorRow(g, t("Farbe 2", "Colour 2"), 95, 1);
+            g.text(font, t("Menge", "Amount"), 12, 118, TEXT);
             settings.popAmount = (int) slider(g, "amount", 118, 10, 100, 5, settings.popAmount);
             right(g, settings.popAmount + " %", 321, 118);
             g.fill(8, 135, 332, 136, PURPLE_DARK);
         }
 
         private void chams(GuiGraphicsExtractor g) {
-            big(g, "POP CHAMS", 12, 141);
+            big(g, t("POP-CHAMS", "POP CHAMS"), 12, 141);
             g.fill(8, 155, 332, 156, EDGE);
             totem(g, 12, 159);
-            g.text(font, "Show pop chams", 34, 163, TEXT);
+            g.text(font, t("Pop-Chams zeigen", "Show pop chams"), 34, 163, TEXT);
             if (toggle(g, 163, settings.popChams)) {
                 settings.popChams = !settings.popChams;
                 settings.save();
             }
 
-            g.text(font, "Look", 12, 185, TEXT);
-            String[] looks = {"Filled", "Outline", "Both"};
-            int[] xs = {202, 242, 286}, ws = {37, 41, 35};
+            g.text(font, t("Aussehen", "Look"), 12, 185, TEXT);
+            String[] looks = {t("Gefüllt", "Filled"), t("Umriss", "Outline"), t("Beides", "Both")};
+            int[] xs = {192, 237, 282}, ws = {43, 43, 39};
             for (int i = 0; i < 3; i++) {
                 if (button(g, looks[i], xs[i], 181, ws[i], settings.popLook == i, PINK)) {
                     settings.popLook = i;
@@ -528,21 +540,21 @@ public class TryCore implements ClientModInitializer {
                 }
             }
 
-            colorRow(g, "Fill colour", 204, 2);
-            g.text(font, "Opacity", 12, 224, TEXT);
+            colorRow(g, t("Füllfarbe", "Fill colour"), 204, 2);
+            g.text(font, t("Deckkraft", "Opacity"), 12, 224, TEXT);
             settings.popOpacity = (int) slider(g, "opacity", 224, 0, 100, 1, settings.popOpacity);
             right(g, settings.popOpacity + " %", 321, 224);
-            colorRow(g, "Outline colour", 243, 3);
-            g.text(font, "Outline width", 12, 263, TEXT);
+            colorRow(g, t("Umrissfarbe", "Outline colour"), 243, 3);
+            g.text(font, t("Umrissdicke", "Outline width"), 12, 263, TEXT);
             settings.popWidth = (int) slider(g, "width", 263, 1, 5, 1, settings.popWidth);
             right(g, settings.popWidth + " px", 321, 263);
-            g.text(font, "Duration", 12, 282, TEXT);
+            g.text(font, t("Dauer", "Duration"), 12, 282, TEXT);
             settings.popSeconds = slider(g, "duration", 282, 0.2, 5, 0.1, settings.popSeconds);
             right(g, String.format(Locale.US, "%.1f s", settings.popSeconds), 321, 282);
         }
 
         private void preview(GuiGraphicsExtractor g) {
-            big(g, "LIVE PREVIEW", 345, 6);
+            big(g, t("LIVE-VORSCHAU", "LIVE PREVIEW"), 345, 6);
             int x = 346, y = 19, w = 238, h = 212;
             box(g, x - 1, y - 1, w + 2, h + 2, BOX, PINK);
             // Himmel mit Verlauf und Boden
@@ -581,32 +593,32 @@ public class TryCore implements ClientModInitializer {
 
             box(g, 350, 24, 40, 16, 0xE0121018, 0xFF2A2730);
             g.text(font, "● LIVE", 355, 28, GREEN_ON);
-            String follows = "follows your colors";
+            String follows = t("in deinen Farben", "follows your colors");
             box(g, x + w - font.width(follows) - 14, 24, font.width(follows) + 10, 16, 0xE0121018, 0xFF2A2730);
             g.text(font, follows, x + w - font.width(follows) - 9, 28, TEXT);
 
-            if (button(g, "▶ Play pop", 351, 209, 62, true, GREEN_ON)) playAt = now;
-            if (button(g, "Turn", 420, 209, 34, turning, PINK)) turning = !turning;
-            g.text(font, "Particles", 477, 213, TEXT);
-            if (button(g, "On", 528, 209, 22, settings.popParticles, GREEN_ON)) {
+            if (button(g, t("▶ Test", "▶ Play pop"), 351, 209, 62, true, GREEN_ON)) playAt = now;
+            if (button(g, t("Drehen", "Turn"), 417, 209, 42, turning, PINK)) turning = !turning;
+            g.text(font, t("Partikel", "Particles"), 477, 213, TEXT);
+            if (button(g, t("An", "On"), 528, 209, 22, settings.popParticles, GREEN_ON)) {
                 settings.popParticles = true;
                 settings.save();
             }
-            if (button(g, "Off", 554, 209, 26, !settings.popParticles, GREEN_ON)) {
+            if (button(g, t("Aus", "Off"), 554, 209, 26, !settings.popParticles, GREEN_ON)) {
                 settings.popParticles = false;
                 settings.save();
             }
 
-            g.text(font, "Same box figure as in the game.", 346, 238, 0xFF9A93A6);
-            g.text(font, "Drag to turn.", 346, 248, 0xFF9A93A6);
+            g.text(font, t("Gleiche Figur wie im Spiel.", "Same box figure as in the game."), 346, 238, 0xFF9A93A6);
+            g.text(font, t("Zum Drehen ziehen.", "Drag to turn."), 346, 248, 0xFF9A93A6);
             if (button(g, "Reset", 346, 263, 42, false, PINK)) {
                 settings.resetPop();
                 settings.save();
             }
-            if (button(g, "Back", 394, 263, 38, false, PINK)) {
-                minecraft.gui.setScreen(new SettingsScreen());
+            if (button(g, t("Zurück", "Back"), 394, 263, 38, false, PINK)) {
+                later(() -> openScreen(new SettingsScreen()));
             }
-            g.text(font, "Show on my own pop", 346, 286, TEXT);
+            g.text(font, t("Auch beim eigenen Pop", "Show on my own pop"), 346, 286, TEXT);
             if (pill(g, 556, 283, settings.popSelf)) {
                 settings.popSelf = !settings.popSelf;
                 settings.save();
@@ -691,16 +703,20 @@ public class TryCore implements ClientModInitializer {
 
         /** Runder Schiebeschalter, gibt true beim Anklicken zurück. */
         private boolean pill(GuiGraphicsExtractor g, int x, int y, boolean on) {
+            pillShape(g, x, y, on);
+            return clicked && over(x, y, 28, 14);
+        }
+
+        static void pillShape(GuiGraphicsExtractor g, int x, int y, boolean on) {
             int color = on ? GREEN_ON : 0xFF3A3448;
             g.fill(x + 3, y, x + 25, y + 14, color);
             g.fill(x + 1, y + 1, x + 27, y + 13, color);
             g.fill(x, y + 3, x + 28, y + 11, color);
             knob(g, on ? x + 21 : x + 7, y + 7);
-            return clicked && over(x, y, 28, 14);
         }
 
         private boolean toggle(GuiGraphicsExtractor g, int textY, boolean on) {
-            right(g, on ? "ON" : "OFF", 284, textY);
+            right(g, on ? t("AN", "ON") : t("AUS", "OFF"), 284, textY);
             boolean hit = pill(g, 293, textY - 3, on);
             return hit;
         }
@@ -768,6 +784,12 @@ public class TryCore implements ClientModInitializer {
         }
     }
 
+    private static Runnable pending;
+
+    private static void later(Runnable action) {
+        pending = action;
+    }
+
     private static ItemStack hovered;
     private static KeyMapping menuKey;
 
@@ -777,7 +799,7 @@ public class TryCore implements ClientModInitializer {
     private static float dragX, dragY;
 
     private static final int WHITE = 0xFFEEEEEE, GRAY = 0xFF9A9AA5, GOLD = 0xFFFFC233,
-            GREEN = 0xFF55F555, RED = 0xFFFF5555, AQUA = 0xFF45D8FF, PURPLE = 0xFF9B4DDB;
+            GREEN = 0xFF55F555, RED = 0xFFFF6E64, AQUA = 0xFF45D8FF, PURPLE = 0xFF9B4DDB;
 
     /** Eigenes Fenster, immer links. */
     private static void drawPanel(GuiGraphicsExtractor g, int screenW, int screenH, int mouseX, String name,
@@ -830,7 +852,7 @@ public class TryCore implements ClientModInitializer {
         drawChange(g, font, price.previous(), price.now(), 138, 27);
         // Billigstes Sofortkauf-Angebot im AH, darunter alles 12 Pixel tiefer
         Auctions.refreshIfNeeded();
-        g.text(font, "AH value:", 10, 50, WHITE);
+        g.text(font, t("AH-Wert:", "AH value:"), 10, 50, WHITE);
         g.text(font, Auctions.text(id, count), 62, 50, AQUA);
         g.pose().pushMatrix();
         g.pose().translate(0, 12);
@@ -841,14 +863,14 @@ public class TryCore implements ClientModInitializer {
         g.fill(10, 59, 12, 63, PURPLE);
         g.fill(13, 56, 15, 63, PURPLE);
         g.fill(16, 54, 18, 63, PURPLE);
-        g.text(font, "Preisverlauf", 22, 55, WHITE);
+        g.text(font, t("Preisverlauf", "Price history"), 22, 55, WHITE);
         drawChart(g, 8, 66, w - 16, 58, points);
 
         if (!points.isEmpty()) {
             double min = points.stream().mapToDouble(Prices.Point::price).min().orElse(0);
             double max = points.stream().mapToDouble(Prices.Point::price).max().orElse(0);
-            g.text(font, "▲ Hoch $" + compact(max), 10, 128, GREEN);
-            String low = "▼ Tief $" + compact(min);
+            g.text(font, t("▲ Hoch $", "▲ High $") + compact(max), 10, 128, GREEN);
+            String low = t("▼ Tief $", "▼ Low $") + compact(min);
             g.text(font, low, w - 10 - font.width(low), 128, RED);
         }
         divider(g, w, 140);
@@ -897,7 +919,7 @@ public class TryCore implements ClientModInitializer {
     private static void drawChange(GuiGraphicsExtractor g, Font font, double before, double after, int x, int y) {
         double percent = before > 0 ? (after / before - 1) * 100 : 0;
         boolean same = Math.abs(percent) < 0.05;
-        String value = same ? "● 0%" : String.format(Locale.GERMANY, "%s %+.1f%%",
+        String value = same ? "● 0%" : String.format(locale(), "%s %+.1f%%",
                 percent > 0 ? "▲" : "▼", percent);
         g.text(font, value, x, y, same ? GRAY : percent > 0 ? GREEN : RED);
     }
@@ -946,7 +968,7 @@ public class TryCore implements ClientModInitializer {
     }
 
     /** Fenster im Menü mit gedrückter linker Maustaste verschieben. */
-    private static void drag(SettingsScreen menu, int mouseX, int mouseY) {
+    private static void drag(Screen menu, int mouseX, int mouseY) {
         boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
                 GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
         if (down && !mouseWasDown && mouseX >= panelX && mouseX < panelX + panelW
@@ -961,7 +983,6 @@ public class TryCore implements ClientModInitializer {
         } else if (dragging) {
             dragging = false;
             settings.save();
-            menu.layout();
         }
         mouseWasDown = down;
     }
@@ -1053,44 +1074,18 @@ public class TryCore implements ClientModInitializer {
 
     /** Das Menü auf der Taste <. */
     private static final class SettingsScreen extends Screen {
-        private boolean waitingForKey;
+        private static final int PW = 376, PH = 352;
+        private static final int CARD = 0xFF120D1A, CARD_HOVER = 0xFF241736, EDGE = 0xFF8A33C4,
+                BRIGHT = 0xFFC455F0, GREEN_ON = 0xFF2FE08A, TEXT = 0xFFF0ECF6, DIM = 0xFF9A93A6;
 
-        void layout() {
-            rebuildWidgets();
-        }
+        private boolean waitingForKey;
+        private boolean wasDown = true;   // der Klick, der das Menü geöffnet hat, zählt nicht
+        private boolean clicked;
+        private double mx, my;
+        private String[] tip;             // Erklärung zum Feld unter der Maus
 
         SettingsScreen() {
-            super(Component.literal("TryCore Einstellungen"));
-        }
-
-        @Override
-        protected void init() {
-            // Knöpfe auf die Seite, auf der das Fenster nicht liegt
-            int x = settings.posX > 0.45 ? 10 : width - 170;
-            int y = Math.max(4, height / 2 - 109);
-            button(x, y, 160, "Preisfenster: " + (settings.enabled ? "AN" : "AUS"),
-                    () -> settings.enabled = !settings.enabled);
-            button(x, y + 24, 78, "Kleiner", () -> settings.size = Math.max(50, settings.size - 10));
-            button(x + 82, y + 24, 78, "Größer", () -> settings.size = Math.min(150, settings.size + 10));
-            button(x, y + 48, 160, "Größe: " + settings.size + " % (zurücksetzen)",
-                    () -> settings.size = 100);
-            button(x, y + 72, 160, "Letzte Preise: " + (settings.history ? "AN" : "AUS"),
-                    () -> settings.history = !settings.history);
-            String key = waitingForKey ? "Taste drücken... (Esc)"
-                    : "Menü-Taste: " + menuKey.getTranslatedKeyMessage().getString();
-            button(x, y + 96, 160, key, () -> waitingForKey = true);
-            button(x, y + 120, 160, "Position zurücksetzen", () -> {
-                settings.posX = -1;
-                settings.posY = -1;
-            });
-            button(x, y + 144, 160, "Totem-Sperre (3 s): " + (settings.totemLock ? "AN" : "AUS"),
-                    () -> settings.totemLock = !settings.totemLock);
-            addRenderableWidget(Button.builder(Component.literal("Drop-Schutz..."),
-                    b -> minecraft.gui.setScreen(new DropScreen())).bounds(x, y + 168, 78, 20).build());
-            addRenderableWidget(Button.builder(Component.literal("Pop-Effekte..."),
-                    b -> minecraft.gui.setScreen(new PopScreen())).bounds(x + 82, y + 168, 78, 20).build());
-            addRenderableWidget(Button.builder(Component.literal("Fertig"), b -> onClose())
-                    .bounds(x, y + 198, 160, 20).build());
+            super(Component.literal(t("TryCore Einstellungen", "TryCore Settings")));
         }
 
         @Override
@@ -1103,16 +1098,307 @@ public class TryCore implements ClientModInitializer {
                 minecraft.options.save();
             }
             waitingForKey = false;
-            rebuildWidgets();
             return true;
         }
 
-        private void button(int x, int y, int w, String label, Runnable action) {
-            addRenderableWidget(Button.builder(Component.literal(label), b -> {
-                action.run();
+        @Override
+        public boolean isPauseScreen() {
+            return false;
+        }
+
+        void drawMenu(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+            float scale = Math.min(1f, Math.min((width - 8f) / PW, (height - 8f) / PH));
+            float ox = (width - PW * scale) / 2, oy = (height - PH * scale) / 2;
+            mx = (mouseX - ox) / scale;
+            my = (mouseY - oy) / scale;
+            boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
+                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            clicked = down && !wasDown;
+            wasDown = down;
+            tip = null;
+
+            g.nextStratum();
+            g.pose().pushMatrix();
+            g.pose().translate(ox, oy);
+            g.pose().scale(scale, scale);
+            content(g);
+            g.pose().popMatrix();
+            if (tip != null) tooltip(g, mouseX, mouseY);
+        }
+
+        private void content(GuiGraphicsExtractor g) {
+            // Rahmen mit hellen Ecken
+            g.fill(0, 0, PW, PH, 0xFF08060C);
+            PopScreen.box(g, 2, 2, PW - 4, PH - 4, 0xF70E0A14, EDGE);
+            for (int cx : new int[]{0, PW - 12}) {
+                for (int cy : new int[]{0, PH - 12}) {
+                    g.fill(cx, cy == 0 ? 0 : PH - 4, cx + 12, cy == 0 ? 4 : PH, BRIGHT);
+                    g.fill(cx == 0 ? 0 : PW - 4, cy, cx == 0 ? 4 : PW, cy + 12, BRIGHT);
+                }
+            }
+
+            // Kopfzeile
+            gear(g, 26, 21);
+            text(g, t("Einstellungen", "Settings"), 48, 15, 1.6f, TEXT);
+            boolean overX = over(PW - 34, 8, 26, 26);
+            for (int i = -8; i <= 8; i++) {
+                int color = overX ? 0xFFFF77FF : BRIGHT;
+                g.fill(PW - 22 + i, 21 + i, PW - 19 + i, 24 + i, color);
+                g.fill(PW - 22 + i, 21 - i, PW - 19 + i, 24 - i, color);
+            }
+            if (overX) tip = new String[]{t("Menü schließen", "Close menu")};
+            if (overX && clicked) later(this::onClose);
+            g.fill(10, 36, PW - 10, 37, EDGE);
+
+            // Preisfenster
+            int y = 41;
+            if (card(g, 12, y, 352, 40,
+                    t("Zeigt neben dem Inventar das Fenster mit", "Shows the window next to your inventory"),
+                    t("Sell-Preis, AH-Wert und Preisverlauf.", "with sell price, AH value and history."))) {
+                settings.enabled = !settings.enabled;
                 settings.save();
-                rebuildWidgets();
-            }).bounds(x, y, w, 20).build());
+            }
+            bars(g, 28, y + 30, 3);
+            title(g, t("Preisfenster: ", "Price window: "), settings.enabled, 72, y + 9);
+            g.text(font, t("Zeige das Preisfenster an", "Show the price window"), 72, y + 24, DIM);
+            g.fill(228, y + 4, 229, y + 36, EDGE);
+            g.text(font, t("Preisverlauf", "Price history"), 238, y + 3, TEXT);
+            drawChart(g, 236, y + 12, 122, 26, Prices.history("minecraft:diamond"));
+
+            // Kleiner / Größer
+            y = 85;
+            if (card(g, 12, y, 174, 40, t("Macht das Preisfenster 10 % kleiner.",
+                    "Makes the price window 10 % smaller."))) {
+                settings.size = Math.max(50, settings.size - 10);
+                settings.save();
+            }
+            arrows(g, 36, y + 20, true);
+            g.text(font, t("Kleiner", "Smaller"), 72, y + 10, TEXT);
+            g.text(font, t("Fenster kleiner", "Smaller window"), 72, y + 24, DIM);
+            if (card(g, 190, y, 174, 40, t("Macht das Preisfenster 10 % größer.",
+                    "Makes the price window 10 % larger."))) {
+                settings.size = Math.min(150, settings.size + 10);
+                settings.save();
+            }
+            arrows(g, 214, y + 20, false);
+            g.text(font, t("Größer", "Larger"), 250, y + 10, TEXT);
+            g.text(font, t("Fenster größer", "Larger window"), 250, y + 24, DIM);
+
+            // Größe zurücksetzen
+            y = 129;
+            if (row(g, y, t("Größe: ", "Size: ") + settings.size + t(" % (zurücksetzen)", " % (reset)"),
+                    t("Stellt die Größe wieder auf 100 %", "Sets the size back to 100 %"),
+                    t("Klick: Preisfenster wieder normal groß.", "Click: price window at normal size again."))) {
+                settings.size = 100;
+                settings.save();
+            }
+            g.fill(22, y + 6, 40, y + 24, 0xFF4B55D8);
+            g.fill(40, y + 9, 43, y + 21, 0xFF4B55D8);
+            g.text(font, "%", 28, y + 11, TEXT);
+
+            // Letzte Preise
+            y = 163;
+            if (card(g, 12, y, 352, 30, t("Zeigt unten im Preisfenster die drei", "Shows the last three prices with"),
+                    t("letzten Preise mit Datum an.", "date at the bottom of the window."))) {
+                settings.history = !settings.history;
+                settings.save();
+            }
+            clock(g, 34, y + 15);
+            title(g, t("Letzte Preise: ", "Recent prices: "), settings.history, 72, y + 5);
+            g.text(font, t("Zeige die letzten Preise an", "Show the recent prices"), 72, y + 18, DIM);
+            PopScreen.pillShape(g, 328, y + 8, settings.history);
+
+            // Verschieben / Position zurücksetzen
+            y = 197;
+            if (card(g, 12, y, 174, 30, t("Zieh das Preisfenster mit der Maus", "Drag the price window with the"),
+                    t("an die Stelle, wo du es haben willst.", "mouse to where you want it."))) {
+                later(() -> openScreen(new MoveScreen()));
+            }
+            crosshair(g, 34, y + 15);
+            g.text(font, t("Verschieben", "Move"), 56, y + 5, TEXT);
+            g.text(font, t("Fenster ziehen", "Drag window"), 56, y + 18, DIM);
+            if (card(g, 190, y, 174, 30, t("Setzt das Preisfenster wieder", "Puts the price window back"),
+                    t("nach links zurück.", "to the left side."))) {
+                settings.posX = -1;
+                settings.posY = -1;
+                settings.save();
+            }
+            g.item(new ItemStack(Items.COMPASS), 204, y + 7);
+            g.text(font, t("Zurücksetzen", "Reset"), 232, y + 5, TEXT);
+            g.text(font, t("Position links", "Position left"), 232, y + 18, DIM);
+
+            // Menü-Taste
+            y = 231;
+            String key = waitingForKey ? t("Taste drücken... (Esc)", "Press a key... (Esc)")
+                    : t("Menü-Taste: ", "Menu key: ") + menuKey.getTranslatedKeyMessage().getString();
+            if (row(g, y, key, t("Taste, mit der dieses Menü aufgeht", "Key that opens this menu"),
+                    t("Klick und drück dann die neue Taste.", "Click, then press the new key."))) {
+                waitingForKey = true;
+            }
+            g.item(new ItemStack(Items.TRIPWIRE_HOOK), 24, y + 7);
+
+            // Totem-Sperre
+            y = 265;
+            if (card(g, 12, y, 352, 30, t("Ein Totem in der Off-Hand kann man erst", "A totem in your off hand can only be"),
+                    t("nach 3 Sekunden wieder herausnehmen.", "taken out again after 3 seconds."))) {
+                settings.totemLock = !settings.totemLock;
+                settings.save();
+            }
+            g.item(new ItemStack(Items.TOTEM_OF_UNDYING), 26, y + 7);
+            title(g, t("Totem-Sperre (3 s): ", "Totem lock (3 s): "), settings.totemLock, 72, y + 5);
+            g.text(font, t("Totem 3 Sekunden festhalten", "Keep the totem for 3 seconds"), 72, y + 18, DIM);
+            PopScreen.pillShape(g, 328, y + 8, settings.totemLock);
+
+            // Drop-Schutz / Pop-Effekte
+            y = 299;
+            if (card(g, 12, y, 174, 28, t("Wähle Items, bei denen man die", "Pick items that need the drop"),
+                    t("Drop-Taste 2x drücken muss.", "key pressed twice."))) {
+                later(() -> openScreen(new DropScreen()));
+            }
+            shield(g, 34, y + 14);
+            g.text(font, t("Drop-Schutz...", "Drop guard..."), 56, y + 4, TEXT);
+            g.text(font, t("Schützt vor Drops", "Prevents drops"), 56, y + 16, DIM);
+            if (card(g, 190, y, 174, 28, t("Farben für Partikel und Figur,", "Colours for particles and figure"),
+                    t("wenn ein Totem poppt.", "when a totem pops."))) {
+                later(() -> openScreen(new PopScreen()));
+            }
+            g.item(new ItemStack(Items.BLAZE_ROD), 204, y + 6);
+            g.text(font, t("Pop-Effekte...", "Pop effects..."), 232, y + 4, TEXT);
+            g.text(font, t("Totem-Pop anpassen", "Totem pop look"), 232, y + 16, DIM);
+
+            // Fertig mit Zielflagge
+            y = 330;
+            if (card(g, 12, y, 352, 17, t("Menü schließen. Alles ist gespeichert.", "Close the menu. Everything is saved."))) {
+                later(this::onClose);
+            }
+            String done = t("Fertig", "Done");
+            int start = 188 - (font.width(done) + 20) / 2;
+            for (int i = 0; i < 12; i++) {
+                g.fill(start + i % 4 * 3, y + 4 + i / 4 * 3, start + i % 4 * 3 + 3, y + 7 + i / 4 * 3,
+                        (i % 4 + i / 4) % 2 == 0 ? TEXT : 0xFF5A2A78);
+            }
+            g.text(font, done, start + 20, y + 5, TEXT);
+        }
+
+        // ---------- Bausteine ----------
+
+        private boolean over(int x, int y, int w, int h) {
+            return mx >= x && mx < x + w && my >= y && my < y + h;
+        }
+
+        /** Ein Feld; merkt sich die Erklärung bei Maus darüber und gibt true beim Klick zurück. */
+        private boolean card(GuiGraphicsExtractor g, int x, int y, int w, int h, String... help) {
+            boolean hover = over(x, y, w, h);
+            PopScreen.box(g, x, y, w, h, hover ? CARD_HOVER : CARD, hover ? BRIGHT : EDGE);
+            if (hover) tip = help;
+            return hover && clicked;
+        }
+
+        private boolean row(GuiGraphicsExtractor g, int y, String head, String sub, String help) {
+            boolean hit = card(g, 12, y, 352, 30, sub + ".", help);
+            g.text(font, head, 72, y + 5, TEXT);
+            g.text(font, sub, 72, y + 18, DIM);
+            return hit;
+        }
+
+        private void title(GuiGraphicsExtractor g, String label, boolean on, int x, int y) {
+            g.text(font, label, x, y, TEXT);
+            g.text(font, on ? t("AN", "ON") : t("AUS", "OFF"), x + font.width(label), y,
+                    on ? GREEN_ON : 0xFFFF6E64);
+        }
+
+        private void text(GuiGraphicsExtractor g, String text, int x, int y, float size, int color) {
+            g.pose().pushMatrix();
+            g.pose().translate(x, y);
+            g.pose().scale(size, size);
+            g.text(font, text, 0, 0, color);
+            g.pose().popMatrix();
+        }
+
+        private void tooltip(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+            int w = 0;
+            for (String line : tip) w = Math.max(w, font.width(line));
+            w += 10;
+            int h = tip.length * 11 + 7;
+            int x = Math.max(2, Math.min(mouseX + 10, width - w - 2));
+            int y = mouseY + 12 + h > height ? mouseY - h - 4 : mouseY + 12;
+            g.nextStratum();
+            PopScreen.box(g, x, y, w, h, 0xFA170F24, BRIGHT);
+            for (int i = 0; i < tip.length; i++) g.text(font, tip[i], x + 5, y + 5 + i * 11, TEXT);
+        }
+
+        // ---------- Symbole ----------
+
+        private static void gear(GuiGraphicsExtractor g, int cx, int cy) {
+            g.fill(cx - 3, cy - 11, cx + 3, cy + 11, BRIGHT);
+            g.fill(cx - 11, cy - 3, cx + 11, cy + 3, BRIGHT);
+            g.fill(cx - 8, cy - 8, cx + 8, cy + 8, BRIGHT);
+            g.fill(cx - 3, cy - 3, cx + 3, cy + 3, 0xFF0E0A14);
+        }
+
+        private static void bars(GuiGraphicsExtractor g, int x, int bottom, int count) {
+            for (int i = 0; i < count; i++) g.fill(x + i * 11, bottom - 9 - i * 8, x + i * 11 + 8, bottom, EDGE);
+        }
+
+        /** Vier schräge Pfeile: nach innen = kleiner, nach außen = größer. */
+        private static void arrows(GuiGraphicsExtractor g, int cx, int cy, boolean inward) {
+            for (int sx : new int[]{-1, 1}) {
+                for (int sy : new int[]{-1, 1}) {
+                    for (int i = 4; i <= 11; i++) pixel(g, cx + sx * i, cy + sy * i);
+                    int tip = inward ? 4 : 11, step = inward ? 1 : -1;
+                    for (int i = 0; i <= 5; i++) {
+                        pixel(g, cx + sx * (tip + step * i), cy + sy * tip);
+                        pixel(g, cx + sx * tip, cy + sy * (tip + step * i));
+                    }
+                }
+            }
+        }
+
+        private static void pixel(GuiGraphicsExtractor g, int x, int y) {
+            g.fill(x - 1, y - 1, x + 1, y + 1, BRIGHT);
+        }
+
+        private static void clock(GuiGraphicsExtractor g, int cx, int cy) {
+            for (int dy = -11; dy <= 11; dy++) {
+                int half = (int) Math.sqrt(121 - dy * dy);
+                g.fill(cx - half, cy + dy, cx + half + 1, cy + dy + 1, 0xFFB9B4E8);
+                int inner = (int) Math.sqrt(Math.max(0, 64 - dy * dy));
+                if (Math.abs(dy) < 8) g.fill(cx - inner, cy + dy, cx + inner + 1, cy + dy + 1, 0xFF2A2440);
+            }
+            g.fill(cx - 1, cy - 6, cx + 1, cy + 1, 0xFFFFFFFF);
+            g.fill(cx - 1, cy - 1, cx + 5, cy + 1, 0xFFFFFFFF);
+        }
+
+        private static void crosshair(GuiGraphicsExtractor g, int cx, int cy) {
+            for (int a = 0; a < 40; a++) {
+                double r = a * Math.PI / 20;
+                pixel(g, cx + (int) Math.round(Math.cos(r) * 8), cy + (int) Math.round(Math.sin(r) * 8));
+            }
+            g.fill(cx - 1, cy - 12, cx + 1, cy - 4, BRIGHT);
+            g.fill(cx - 1, cy + 4, cx + 1, cy + 12, BRIGHT);
+            g.fill(cx - 12, cy - 1, cx - 4, cy + 1, BRIGHT);
+            g.fill(cx + 4, cy - 1, cx + 12, cy + 1, BRIGHT);
+        }
+
+        private static void shield(GuiGraphicsExtractor g, int cx, int cy) {
+            for (int i = 0; i < 22; i++) {
+                int half = i < 12 ? 9 : 9 - (i - 11) * 9 / 11;
+                g.fill(cx - half, cy - 11 + i, cx + half, cy - 10 + i, BRIGHT);
+                if (half > 3 && i > 2) g.fill(cx - half + 3, cy - 11 + i, cx + half - 3, cy - 10 + i, 0xFF5A2A9A);
+            }
+        }
+    }
+
+    /** Nur das Preisfenster zum Verschieben. */
+    private static final class MoveScreen extends Screen {
+        MoveScreen() {
+            super(Component.literal(t("Fenster verschieben", "Move window")));
+        }
+
+        @Override
+        protected void init() {
+            addRenderableWidget(Button.builder(Component.literal(t("Fertig", "Done")),
+                    b -> openScreen(new SettingsScreen())).bounds(width / 2 - 60, height - 30, 120, 20).build());
         }
 
         @Override
@@ -1126,7 +1412,7 @@ public class TryCore implements ClientModInitializer {
         private int page;
 
         DropScreen() {
-            super(Component.literal("TryCore Drop-Schutz"));
+            super(Component.literal(t("TryCore Drop-Schutz", "TryCore Drop Guard")));
         }
 
         @Override
@@ -1152,7 +1438,7 @@ public class TryCore implements ClientModInitializer {
             for (int i = page * perPage; i < Math.min(ids.size(), (page + 1) * perPage); i++) {
                 String id = ids.get(i);
                 String name = items.get(id);
-                String mode = settings.doubleDrop.containsKey(id) ? "§a2x drücken" : "§7sofort";
+                String mode = settings.doubleDrop.containsKey(id) ? t("§a2x drücken", "§apress twice") : t("§7sofort", "§7instant");
                 addRenderableWidget(Button.builder(Component.literal(name + ": " + mode), b -> {
                     if (settings.doubleDrop.remove(id) == null) settings.doubleDrop.put(id, name);
                     settings.save();
@@ -1161,14 +1447,14 @@ public class TryCore implements ClientModInitializer {
                 y += 22;
             }
             int bottom = height - 30;
-            addRenderableWidget(Button.builder(Component.literal("< Seite"), b -> {
+            addRenderableWidget(Button.builder(Component.literal(t("< Seite", "< Page")), b -> {
                 page--;
                 rebuildWidgets();
             }).bounds(x, bottom, 60, 20).build());
             addRenderableWidget(Button.builder(
-                    Component.literal("Zurück (" + (page + 1) + "/" + pages + ")"),
-                    b -> minecraft.gui.setScreen(new SettingsScreen())).bounds(x + 64, bottom, 92, 20).build());
-            addRenderableWidget(Button.builder(Component.literal("Seite >"), b -> {
+                    Component.literal(t("Zurück (", "Back (") + (page + 1) + "/" + pages + ")"),
+                    b -> openScreen(new SettingsScreen())).bounds(x + 64, bottom, 92, 20).build());
+            addRenderableWidget(Button.builder(Component.literal(t("Seite >", "Page >")), b -> {
                 page++;
                 rebuildWidgets();
             }).bounds(x + 160, bottom, 60, 20).build());
@@ -1180,13 +1466,54 @@ public class TryCore implements ClientModInitializer {
         }
     }
 
+    // Ab 26.2 liegt das offene Menü in "gui", davor direkt in Minecraft.
+    // Per Reflection läuft derselbe Code auf allen Versionen.
+    private static Screen currentScreen() {
+        Minecraft client = Minecraft.getInstance();
+        try {
+            try {
+                return (Screen) client.gui.getClass().getMethod("screen").invoke(client.gui);
+            } catch (NoSuchMethodException old) {
+                return (Screen) Minecraft.class.getField("screen").get(client);
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("[TryCore] Menü nicht gefunden", e);
+        }
+    }
+
+    private static void openScreen(Screen screen) {
+        Minecraft client = Minecraft.getInstance();
+        try {
+            try {
+                client.gui.getClass().getMethod("setScreen", Screen.class).invoke(client.gui, screen);
+            } catch (NoSuchMethodException old) {
+                Minecraft.class.getMethod("setScreen", Screen.class).invoke(client, screen);
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("[TryCore] Menü nicht geöffnet", e);
+        }
+    }
+
+    /** Deutsch, wenn Minecraft auf Deutsch steht, sonst Englisch. */
+    private static boolean german() {
+        return Minecraft.getInstance().getLanguageManager().getSelected().startsWith("de");
+    }
+
+    public static String t(String de, String en) {
+        return german() ? de : en;
+    }
+
+    private static Locale locale() {
+        return german() ? Locale.GERMANY : Locale.US;
+    }
+
     private static boolean onTryCity() {
         ServerData server = Minecraft.getInstance().getCurrentServer();
         return server != null && server.ip.toLowerCase(Locale.ROOT).contains("trycity.net");
     }
 
     private static String money(double value) {
-        NumberFormat f = NumberFormat.getNumberInstance(Locale.GERMANY);
+        NumberFormat f = NumberFormat.getNumberInstance(locale());
         f.setMaximumFractionDigits(value < 1 ? 4 : 2);
         return f.format(value);
     }
@@ -1202,11 +1529,11 @@ public class TryCore implements ClientModInitializer {
         private static long lastTry = 0;
 
         static String text(String id, int count) {
-            if (System.currentTimeMillis() - loadedAt > 15 * 60_000) return "lädt...";
+            if (System.currentTimeMillis() - loadedAt > 15 * 60_000) return t("lädt...", "loading...");
             Double price = cheapest.get(id);
-            if (price == null) return "kein Angebot";
+            if (price == null) return t("kein Angebot", "no offer");
             // Ohne Stückzahl in der API: nur den Angebotspreis zeigen, nicht hochrechnen
-            return perItem.contains(id) ? stackValue(price, count) : "$" + compact(price) + " /Angebot";
+            return perItem.contains(id) ? stackValue(price, count) : "$" + compact(price) + t(" /Angebot", " /offer");
         }
 
         static void refreshIfNeeded() {
@@ -1214,7 +1541,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.10.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.13.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -1281,7 +1608,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.10.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.13.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {

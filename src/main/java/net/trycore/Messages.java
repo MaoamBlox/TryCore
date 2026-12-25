@@ -23,7 +23,7 @@ public final class Messages {
             if (!m.matches()) continue;
             String name = m.group("name");
             List<String> chat = CHATS.computeIfAbsent(name, k -> new ArrayList<>());
-            chat.add((own ? "Du: " : name + ": ") + m.group("text"));
+            chat.add((own ? TryCore.t("Du: ", "You: ") : name + ": ") + m.group("text"));
             if (chat.size() > 100) chat.removeFirst();
             version++;
             return true;
