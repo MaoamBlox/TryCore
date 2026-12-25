@@ -1146,7 +1146,6 @@ public class TryCore implements ClientModInitializer {
         private static final int BACK = 0xF7121016, HOVER = 0xFF211C2B, LINE = 0xFF2E2839,
                 ACCENT = 0xFF9B5CF0, TEXT = 0xFFF0ECF6, DIM = 0xFF8F889C;
 
-        private boolean waitingForKey;
         private boolean wasDown = true;   // der Klick, der das Menü geöffnet hat, zählt nicht
         private boolean clicked;
         private double mx, my;
@@ -1154,19 +1153,6 @@ public class TryCore implements ClientModInitializer {
 
         SettingsScreen() {
             super(Component.literal(t("TryCore Einstellungen", "TryCore Settings")));
-        }
-
-        @Override
-        public boolean keyPressed(KeyEvent event) {
-            if (!waitingForKey) return super.keyPressed(event);
-            // 256 = Escape bricht ab
-            if (event.key() != 256 && event.key() > 0) {
-                menuKey.setKey(InputConstants.Type.KEYSYM.getOrCreate(event.key()));
-                KeyMapping.resetMapping();
-                minecraft.options.save();
-            }
-            waitingForKey = false;
-            return true;
         }
 
         @Override
@@ -1244,7 +1230,6 @@ public class TryCore implements ClientModInitializer {
                 g.text(font, tabs[i], x + 36 - font.width(tabs[i]) / 2, 45, active ? ACCENT : TEXT);
                 if (hover && clicked) {
                     settingsTab = i;
-                    waitingForKey = false;
                     clicked = false;
                 }
             }
@@ -1431,19 +1416,12 @@ public class TryCore implements ClientModInitializer {
         // ---------- Kategorie Allgemein ----------
 
         private void general(GuiGraphicsExtractor g) {
-            String key = waitingForKey ? t("Taste drücken... (Esc)", "Press a key... (Esc)")
-                    : t("Menü-Taste: ", "Menu key: ") + menuKey.getTranslatedKeyMessage().getString();
-            if (tile(g, 8, rowY(0), 360, item(Items.TRIPWIRE_HOOK), key,
-                    t("Taste, mit der dieses Menü aufgeht", "Key that opens this menu"), null,
-                    t("Klick und drück dann die neue Taste.", "Click, then press the new key."))) {
-                waitingForKey = true;
-            }
-            if (tile(g, 8, rowY(1), 360, item(Items.PAPER), t("Nachrichten öffnen", "Open messages"),
+            if (tile(g, 8, rowY(0), 360, item(Items.PAPER), t("Nachrichten öffnen", "Open messages"),
                     t("Fenster für private Nachrichten", "Window for private messages"), null,
                     t("Geht auch mit der Nachrichten-Taste.", "Also works with the messages key."))) {
                 later(() -> openScreen(new MessengerScreen()));
             }
-            if (tile(g, 8, rowY(2), 360, SettingsScreen::refresh,
+            if (tile(g, 8, rowY(1), 360, SettingsScreen::refresh,
                     t("Fenstergröße zurücksetzen", "Reset window size"),
                     t("Dieses Menü wieder auf 100 %", "This menu back to 100 %"), null,
                     t("Oben mit - und + änderst du die Größe.", "Use - and + at the top to resize."))) {
@@ -2217,7 +2195,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.18.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.18.2 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2284,7 +2262,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.18.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.18.2 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
