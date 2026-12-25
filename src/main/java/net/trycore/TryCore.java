@@ -988,6 +988,7 @@ public class TryCore implements ClientModInitializer {
     /** Eigenes Fenster, immer links. */
     private static void drawPanel(GuiGraphicsExtractor g, int screenW, int screenH, int mouseX, String name,
                                   String id, Prices.Price price, List<Prices.Point> points) {
+        points = Sales.day(id, points);
         Font font = Minecraft.getInstance().font;
         int w = 200, h = (settings.history ? 200 : 162) + 12;
         // Platz links neben dem Inventar (176 breit), damit nichts verdeckt wird
@@ -1047,7 +1048,7 @@ public class TryCore implements ClientModInitializer {
         g.fill(10, 59, 12, 63, PURPLE);
         g.fill(13, 56, 15, 63, PURPLE);
         g.fill(16, 54, 18, 63, PURPLE);
-        g.text(font, t("Preisverlauf", "Price history"), 22, 55, WHITE);
+        g.text(font, t("Preisverlauf 24 h", "Price history 24 h"), 22, 55, WHITE);
         drawChart(g, 8, 66, w - 16, 58, points);
 
         if (!points.isEmpty()) {
@@ -2498,7 +2499,7 @@ public class TryCore implements ClientModInitializer {
     /** Lädt die Shop-Verkaufspreise. Neue Preise gibt es um 0 und 12 Uhr (deutsche Zeit). */
     /** Verkaufte Menge im Server-Shop in den letzten 24 Stunden, je Item einzeln geladen. */
     private static final class Sales {
-        private record Sold(long amount, long loadedAt) {}
+        private record Sold(long amount, List<Prices.Point> points, long loadedAt) {}
 
         private static final HttpClient HTTP = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10)).build();
@@ -2516,6 +2517,14 @@ public class TryCore implements ClientModInitializer {
             return !loading && tried.containsKey(id) ? "–" : t("lädt...", "loading...");
         }
 
+        /** Preise der letzten 24 Stunden: drei Runden (vor 24 h, vor 12 h, jetzt). */
+        static List<Prices.Point> day(String id, List<Prices.Point> own) {
+            Sold sold = cache.get(id);
+            // Bis die Webseite geantwortet hat: der selbst gemerkte Verlauf
+            List<Prices.Point> all = sold != null ? sold.points() : own;
+            return all.subList(Math.max(0, all.size() - 3), all.size());
+        }
+
         private static void load(String id, long now) {
             // Erst laden, wenn die Maus kurz auf dem Item bleibt
             if (!id.equals(waiting)) {
@@ -2529,7 +2538,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.22.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.22.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2543,7 +2552,15 @@ public class TryCore implements ClientModInitializer {
                         for (int i = Math.max(0, history.size() - 2); i < history.size(); i++) {
                             sum += history.get(i).getAsJsonObject().get("sold").getAsLong();
                         }
-                        cache.put(id, new Sold(sum, System.currentTimeMillis()));
+                        List<Prices.Point> points = new ArrayList<>();
+                        DateTimeFormatter format = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+                        for (int i = Math.max(0, history.size() - 3); i < history.size(); i++) {
+                            JsonObject round = history.get(i).getAsJsonObject();
+                            long time = java.time.LocalDateTime.parse(round.get("ts").getAsString(), format)
+                                    .atZone(ZoneId.of("Europe/Berlin")).toInstant().toEpochMilli();
+                            points.add(new Prices.Point(time, round.get("price").getAsDouble()));
+                        }
+                        cache.put(id, new Sold(sum, List.copyOf(points), System.currentTimeMillis()));
                     })
                     .whenComplete((ok, error) -> {
                         if (error != null) System.err.println("[TryCore] Verkäufe nicht geladen: " + error.getMessage());
@@ -2582,7 +2599,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.22.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.22.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
