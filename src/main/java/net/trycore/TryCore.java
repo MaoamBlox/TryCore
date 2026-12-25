@@ -890,14 +890,7 @@ public class TryCore implements ClientModInitializer {
         g.pose().popMatrix();
         g.fill(8, 22, w - 8, 23, PURPLE);
 
-        Double offer = Auctions.cheapest.get(id);
-        if (settings.sellOrAh && offer != null && hovered != null && hovered.getMaxStackSize() == 1) {
-            boolean ah = offer > price.now();
-            g.text(font, ah ? t("Besser: AH", "Better: AH") : t("Besser: Sell", "Better: Sell"),
-                    10, 27, ah ? GREEN : GOLD);
-        } else {
-            g.text(font, "◆ TryCore ◆", 10, 27, AQUA);
-        }
+        g.text(font, "◆ TryCore ◆", 10, 27, AQUA);
         g.text(font, "Sell:", 10, 39, WHITE);
         // Wert für den ganzen Stack
         int count = hovered == null ? 1 : hovered.getCount();
@@ -1068,7 +1061,6 @@ public class TryCore implements ClientModInitializer {
         double posY = -1;
         int menuSize = 100;
         boolean inventoryValue = true;
-        boolean sellOrAh = true;
         boolean alarmsOn = true;
         Map<String, Alarm> alarms = new HashMap<>();
         boolean totemCounter = true;
@@ -1330,15 +1322,7 @@ public class TryCore implements ClientModInitializer {
                 settings.inventoryValue = !settings.inventoryValue;
                 settings.save();
             }
-            if (tile(g, 8, rowY(1), 360, item(Items.EMERALD), t("Sell oder AH?", "Sell or AH?"),
-                    t("Zeigt im Preisfenster, was mehr bringt", "Shows in the window what pays more"),
-                    settings.sellOrAh,
-                    t("Nur bei Items, die man nicht stapeln kann:", "Only for items that do not stack:"),
-                    t("Die AH-Daten enthalten keine Stückzahl.", "The AH data has no amounts."))) {
-                settings.sellOrAh = !settings.sellOrAh;
-                settings.save();
-            }
-            if (tile(g, 8, rowY(2), 360, item(Items.BELL), t("Preisalarm", "Price alert"),
+            if (tile(g, 8, rowY(1), 360, item(Items.BELL), t("Preisalarm", "Price alert"),
                     t("Meldung, wenn dein Wunschpreis erreicht ist", "Message when your target is reached"),
                     settings.alarmsOn,
                     t("Schreibt dir in den Chat, wenn der", "Writes in chat when the sell price"),
@@ -1346,12 +1330,12 @@ public class TryCore implements ClientModInitializer {
                 settings.alarmsOn = !settings.alarmsOn;
                 settings.save();
             }
-            if (tile(g, 8, rowY(3), 360, item(Items.WRITABLE_BOOK), t("Preisalarme einstellen...", "Set price alerts..."),
+            if (tile(g, 8, rowY(2), 360, item(Items.WRITABLE_BOOK), t("Preisalarme einstellen...", "Set price alerts..."),
                     t("Wunschpreis pro Item eintragen", "Enter a target price per item"), null,
                     t("Liste deiner Items mit Eingabefeld.", "List of your items with a text field."))) {
                 later(() -> openScreen(new AlarmScreen()));
             }
-            if (tile(g, 8, rowY(4), 360, SettingsScreen::shield, t("Drop-Schutz...", "Drop guard..."),
+            if (tile(g, 8, rowY(3), 360, SettingsScreen::shield, t("Drop-Schutz...", "Drop guard..."),
                     t("Schützt vor Drops", "Prevents drops"), null,
                     t("Wähle Items, bei denen man die", "Pick items that need the drop"),
                     t("Drop-Taste 2x drücken muss.", "key pressed twice."))) {
@@ -2233,7 +2217,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.18.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.18.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2300,7 +2284,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.18.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.18.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
