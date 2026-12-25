@@ -183,7 +183,7 @@ public class TryCore implements ClientModInitializer {
                 }
                 if (s instanceof MoveScreen move) {
                     Prices.Price sample = Prices.get("minecraft:diamond");
-                    if (sample == null) sample = new Prices.Price(40, 40, 128, 48);
+                    if (sample == null) sample = new Prices.Price(40, 40);
                     drawPanel(graphics, s.width, s.height, mouseX, t("Vorschau: zieh mich", "Preview: drag me"),
                             "minecraft:diamond", sample, Prices.history("minecraft:diamond"));
                     drag(move, mouseX, mouseY);
@@ -1036,8 +1036,8 @@ public class TryCore implements ClientModInitializer {
         drawChange(g, font, price.previous(), price.now(), 138, 27);
         // Verkaufte Menge, darunter alles 12 Pixel tiefer
         g.pose().pushMatrix();
-        String sold = price.sold() < 0 ? "–" : String.format(locale(), "%,d", price.sold());
-        g.text(font, t("Verkauft ", "Sold ") + price.soldHours() + " h:", 10, 50, WHITE);
+        String sold = Sales.text(id);
+        g.text(font, t("Verkauft 24 h:", "Sold 24 h:"), 10, 50, WHITE);
         g.text(font, sold, 92, 50, GOLD);
         g.pose().translate(0, 12);
         h -= 12;
@@ -2496,9 +2496,64 @@ public class TryCore implements ClientModInitializer {
     }
 
     /** Lädt die Shop-Verkaufspreise. Neue Preise gibt es um 0 und 12 Uhr (deutsche Zeit). */
+    /** Verkaufte Menge im Server-Shop in den letzten 24 Stunden, je Item einzeln geladen. */
+    private static final class Sales {
+        private record Sold(long amount, long loadedAt) {}
+
+        private static final HttpClient HTTP = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(10)).build();
+        private static final Map<String, Sold> cache = new java.util.concurrent.ConcurrentHashMap<>();
+        private static final Map<String, Long> tried = new HashMap<>();
+        private static volatile boolean loading = false;
+        private static String waiting = "";
+        private static long waitingSince;
+
+        static String text(String id) {
+            Sold sold = cache.get(id);
+            long now = System.currentTimeMillis();
+            if (sold == null || sold.loadedAt() < Prices.lastUpdateTime()) load(id, now);
+            if (sold != null) return String.format(locale(), "%,d", sold.amount());
+            return !loading && tried.containsKey(id) ? "–" : t("lädt...", "loading...");
+        }
+
+        private static void load(String id, long now) {
+            // Erst laden, wenn die Maus kurz auf dem Item bleibt
+            if (!id.equals(waiting)) {
+                waiting = id;
+                waitingSince = now;
+            }
+            if (loading || !id.startsWith("minecraft:") || now - waitingSince < 300
+                    || now - tried.getOrDefault(id, 0L) < 5 * 60_000) return;
+            loading = true;
+            tried.put(id, now);
+            String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
+            HttpRequest request = HttpRequest.newBuilder(
+                            URI.create("https://trycity.net/api/items/" + material + "?range=all"))
+                    .header("User-Agent", "TryCore/0.22.0 (Minecraft-Mod)")
+                    .timeout(Duration.ofSeconds(20)).build();
+            HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                    .thenAccept(response -> {
+                        if (response.statusCode() != 200) {
+                            throw new IllegalStateException("HTTP " + response.statusCode());
+                        }
+                        // Ein Eintrag je Preisrunde (12 h): die letzten zwei sind 24 Stunden
+                        var history = JsonParser.parseString(response.body()).getAsJsonObject()
+                                .getAsJsonArray("history");
+                        long sum = 0;
+                        for (int i = Math.max(0, history.size() - 2); i < history.size(); i++) {
+                            sum += history.get(i).getAsJsonObject().get("sold").getAsLong();
+                        }
+                        cache.put(id, new Sold(sum, System.currentTimeMillis()));
+                    })
+                    .whenComplete((ok, error) -> {
+                        if (error != null) System.err.println("[TryCore] Verkäufe nicht geladen: " + error.getMessage());
+                        loading = false;
+                    });
+        }
+    }
+
     public static final class Prices {
-        /** sold = verkaufte Menge im Server-Shop (-1 = unbekannt), soldHours = Zeitraum dazu. */
-        public record Price(double now, double previous, long sold, int soldHours) {}
+        public record Price(double now, double previous) {}
         /** Preis einer Preisrunde (Zeit in Millisekunden). */
         public record Point(long time, double price) {}
 
@@ -2527,7 +2582,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.21.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.22.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2591,31 +2646,12 @@ public class TryCore implements ClientModInitializer {
                     .toInstant().toEpochMilli();
         }
 
-        /** Sucht die Verkaufsmenge; die Webseite zeigt sie für 48 Stunden. */
-        private static Price sold(JsonObject o) {
-            long amount = -1;
-            int hours = 48;
-            for (Map.Entry<String, JsonElement> field : o.entrySet()) {
-                String key = field.getKey().toLowerCase(Locale.ROOT);
-                JsonElement value = field.getValue();
-                if (!(key.contains("sold") || key.contains("volume") || key.contains("sales")
-                        || key.contains("verkauf"))) continue;
-                if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) continue;
-                int span = key.contains("24") ? 24 : 48;
-                // Gibt es 24 und 48 Stunden, gewinnt der 24-Stunden-Wert
-                if (amount >= 0 && span >= hours) continue;
-                amount = value.getAsLong();
-                hours = span;
-            }
-            return new Price(o.get("price").getAsDouble(), o.get("previous").getAsDouble(), amount, hours);
-        }
-
         private static Map<String, Price> parse(String json) {
             Map<String, Price> result = new HashMap<>();
             for (JsonElement e : JsonParser.parseString(json).getAsJsonObject().getAsJsonArray("items")) {
                 JsonObject o = e.getAsJsonObject();
                 result.put("minecraft:" + o.get("material").getAsString().toLowerCase(Locale.ROOT),
-                        sold(o));
+                        new Price(o.get("price").getAsDouble(), o.get("previous").getAsDouble()));
             }
             return result;
         }
