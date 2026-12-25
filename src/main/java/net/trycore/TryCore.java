@@ -2,6 +2,8 @@ package net.trycore;
 
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.ChatScreen;
+import java.util.regex.Pattern;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -98,16 +100,31 @@ public class TryCore implements ClientModInitializer {
         });
 
         // Nur Systemnachrichten, keine signierten Spielerchats (Schutz vor Fake-PNs)
-        ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-            if (!overlay) Messages.handle(message.getString());
+        ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
+            if (overlay) return true;
+            String plain = message.getString().replaceAll("§.", "");
+            Messages.handle(plain);
+            // TPAs und private Nachrichten kommen in den extra Chat statt in den normalen
+            if (settings.chatSplit && onTryCity() && isPrivate(plain)) {
+                addPrivate(message);
+                return false;
+            }
+            return true;
         });
+        ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) ->
+                overlay || !settings.chatTimes ? message
+                        : Component.literal("§8[" + clockNow() + "] §r").append(message));
 
         // Merkt sich nur das Item unter der Maus, gezeichnet wird das Fenster unten
         ItemTooltipCallback.EVENT.register((stack, context, type, lines) -> hovered = stack);
 
         ClientTickEvents.END_CLIENT_TICK.register(TryCore::alarmTick);
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("trycore", "hud"),
-                (graphics, delta) -> drawHud(graphics));
+                (graphics, delta) -> {
+                    drawHud(graphics);
+                    // Beim Verschieben zeichnet das Menü den Chat selbst
+                    if (!(currentScreen() instanceof ChatMoveScreen)) drawPrivateChat(graphics, false);
+                });
 
         // Drop-Schutz und Totem-Sperre: Tasten abfangen, bevor Minecraft sie verarbeitet
         ClientTickEvents.START_CLIENT_TICK.register(TryCore::guardKeys);
@@ -127,6 +144,10 @@ public class TryCore implements ClientModInitializer {
                 // Vorschau im Pop-Menü
                 if (s instanceof PopScreen popScreen) {
                     popScreen.drawExtras(graphics, mouseX, mouseY);
+                    return;
+                }
+                if (s instanceof ChatMoveScreen chatMove) {
+                    chatMove.draw(graphics, mouseX, mouseY);
                     return;
                 }
                 // TryCore-Menü
@@ -1039,6 +1060,11 @@ public class TryCore implements ClientModInitializer {
         boolean totemCounter = true;
         boolean armorWarn = true;
         int armorPercent = 10;
+        boolean chatSplit = true;
+        boolean chatTimes = true;
+        int chatSize = 100;
+        double chatX = -1;
+        double chatY = -1;
         boolean totemLock = true;
         boolean popParticles = true;
         boolean popSelf = false;
@@ -1159,7 +1185,8 @@ public class TryCore implements ClientModInitializer {
             switch (settingsTab) {
                 case 1 -> trade(g);
                 case 2 -> pvp(g);
-                case 3 -> general(g);
+                case 3 -> chat(g);
+                case 4 -> general(g);
                 default -> prices(g);
             }
             done(g);
@@ -1200,12 +1227,12 @@ public class TryCore implements ClientModInitializer {
             g.fill(1, 34, PW - 1, 35, ACCENT);
 
             // Kategorien
-            String[] tabs = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", t("Allgemein", "General")};
+            String[] tabs = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General")};
             for (int i = 0; i < tabs.length; i++) {
-                int x = 8 + i * 90;
-                boolean active = settingsTab == i, hover = over(x, 39, 90, 19);
-                if (active || hover) PopScreen.box(g, x + 2, 39, 86, 19, HOVER, active ? ACCENT : LINE);
-                g.text(font, tabs[i], x + 45 - font.width(tabs[i]) / 2, 45, active ? ACCENT : TEXT);
+                int x = 8 + i * 72;
+                boolean active = settingsTab == i, hover = over(x, 39, 72, 19);
+                if (active || hover) PopScreen.box(g, x + 2, 39, 68, 19, HOVER, active ? ACCENT : LINE);
+                g.text(font, tabs[i], x + 36 - font.width(tabs[i]) / 2, 45, active ? ACCENT : TEXT);
                 if (hover && clicked) {
                     settingsTab = i;
                     waitingForKey = false;
@@ -1350,6 +1377,48 @@ public class TryCore implements ClientModInitializer {
                     t("Farben für Partikel und Figur,", "Colours for particles and figure"),
                     t("wenn ein Totem poppt.", "when a totem pops."))) {
                 later(() -> openScreen(new PopScreen()));
+            }
+        }
+
+        // ---------- Kategorie Chat ----------
+
+        private void chat(GuiGraphicsExtractor g) {
+            if (tile(g, 8, rowY(0), 360, item(Items.WRITABLE_BOOK), t("Privater Chat", "Private chat"),
+                    t("MSGs und TPAs rechts extra anzeigen", "Show MSGs and TPAs separately"), settings.chatSplit,
+                    t("Sie verschwinden aus dem normalen Chat.", "They are removed from the normal chat."),
+                    t("Zum Annehmen /tpaccept eintippen.", "Type /tpaccept to accept."))) {
+                settings.chatSplit = !settings.chatSplit;
+                settings.save();
+            }
+            if (tile(g, 8, rowY(1), 178, (i, x, y) -> arrows(i, x, y, true), t("Kleiner", "Smaller"),
+                    settings.chatSize + " %", null, t("Extra Chat 10 % kleiner.", "Private chat 10 % smaller."))) {
+                settings.chatSize = Math.max(50, settings.chatSize - 10);
+                settings.save();
+            }
+            if (tile(g, 190, rowY(1), 178, (i, x, y) -> arrows(i, x, y, false), t("Größer", "Larger"),
+                    settings.chatSize + " %", null, t("Extra Chat 10 % größer.", "Private chat 10 % larger."))) {
+                settings.chatSize = Math.min(150, settings.chatSize + 10);
+                settings.save();
+            }
+            if (tile(g, 8, rowY(2), 178, SettingsScreen::crosshair, t("Verschieben", "Move"),
+                    t("Chat ziehen", "Drag chat"), null,
+                    t("Zieh den extra Chat mit der Maus.", "Drag the private chat with the mouse."))) {
+                later(() -> openScreen(new ChatMoveScreen()));
+            }
+            if (tile(g, 190, rowY(2), 178, SettingsScreen::refresh, t("Zurücksetzen", "Reset"),
+                    t("Größe & Position", "Size & position"), null,
+                    t("Wieder rechts neben den Chat.", "Back to the right of the chat."))) {
+                settings.chatSize = 100;
+                settings.chatX = -1;
+                settings.chatY = -1;
+                settings.save();
+            }
+            if (tile(g, 8, rowY(3), 360, SettingsScreen::clock, t("Zeitstempel", "Timestamps"),
+                    t("Uhrzeit vor Chatnachrichten", "Time before chat messages"), settings.chatTimes,
+                    t("Zeigt z. B. [19:48] vor jeder", "Shows e.g. [19:48] before each"),
+                    t("Nachricht vom Server.", "message from the server."))) {
+                settings.chatTimes = !settings.chatTimes;
+                settings.save();
             }
         }
 
@@ -1520,6 +1589,145 @@ public class TryCore implements ClientModInitializer {
                 int half = i < 11 ? 9 : 9 - (i - 10) * 9 / 10;
                 g.fill(cx - half, cy - 10 + i, cx + half, cy - 9 + i, ACCENT);
             }
+        }
+    }
+
+    // ---------- Privater Chat ----------
+
+    /** Private Nachrichten (MSG/PN) und TPA-Meldungen. Normale Chatnachrichten passen nicht. */
+    private static final Pattern[] PRIVATE = {
+            Pattern.compile("^\\s*\\[[^\\]]{0,40}(->|→|➜)[^\\]]{0,40}\\].*"),
+            Pattern.compile("^\\s*\\[?(MSG|PN|Nachricht)\\]?\\s*[|:»]?\\s.*", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("^(Von|An|From|To) [.*]?\\w{1,16}\\s*[:»].*"),
+            Pattern.compile("^[.*]?\\w{1,16} (whispers to you|flüstert dir zu).*"),
+            Pattern.compile("^(You whisper to|Du flüsterst) .*"),
+            Pattern.compile("^\\s*\\[?TPA\\]?\\s*[|:»➜].*", Pattern.CASE_INSENSITIVE),
+            Pattern.compile(".*(/tpaccept|/tpdeny|/tpacancel|/tpyes|/tpno).*", Pattern.CASE_INSENSITIVE),
+            Pattern.compile(".*(teleport(ations|ier)?[ -]?(anfrage|request)|tpa[ -]?(anfrage|request)).*",
+                    Pattern.CASE_INSENSITIVE),
+            Pattern.compile(".*(möchte sich zu dir teleportieren|möchte,? dass du dich zu|"
+                    + "has requested (to teleport|that you teleport)).*", Pattern.CASE_INSENSITIVE)};
+
+    private record Line(Component text, long time, String clock) {}
+
+    private static final List<Line> privateLines = new ArrayList<>();
+    private static float chatBoxX, chatBoxY, chatBoxW, chatBoxH;
+
+    private static boolean isPrivate(String text) {
+        for (Pattern pattern : PRIVATE) {
+            if (pattern.matcher(text).matches()) return true;
+        }
+        return false;
+    }
+
+    private static String clockNow() {
+        return ZonedDateTime.now().format(DateTimeFormatter.ofPattern("HH:mm"));
+    }
+
+    private static void addPrivate(Component message) {
+        privateLines.add(new Line(message, System.currentTimeMillis(), clockNow()));
+        if (privateLines.size() > 50) privateLines.remove(0);
+    }
+
+    /** Das extra Chatfenster. preview = beim Verschieben immer anzeigen. */
+    private static void drawPrivateChat(GuiGraphicsExtractor g, boolean preview) {
+        if (!settings.chatSplit && !preview) return;
+        Minecraft client = Minecraft.getInstance();
+        int screenW = client.getWindow().getGuiScaledWidth();
+        int screenH = client.getWindow().getGuiScaledHeight();
+        // Bei offenem Chat alles zeigen, sonst nur die letzten 60 Sekunden
+        boolean open = preview || currentScreen() instanceof ChatScreen;
+        long now = System.currentTimeMillis();
+
+        // Rechts neben dem normalen Chat (der ist etwa 326 breit)
+        float scale = settings.chatSize / 100f;
+        int width = 220;
+        if (settings.chatX < 0) scale = Math.min(scale, Math.max(0.5f, (screenW - 336f) / width));
+
+        Font font = client.font;
+        List<String> rows = new ArrayList<>();
+        for (Line line : privateLines) {
+            if (!open && now - line.time() > 60_000) continue;
+            String prefix = settings.chatTimes ? "§8[" + line.clock() + "] §f" : "§f";
+            String rest = prefix + line.text().getString().replaceAll("§.", "");
+            while (font.width(rest) > width - 8) {
+                int cut = rest.length() - 1;
+                while (cut > 1 && font.width(rest.substring(0, cut)) > width - 8) cut--;
+                int space = rest.lastIndexOf(' ', cut);
+                if (space > cut / 2) cut = space;
+                rows.add(rest.substring(0, cut));
+                rest = "§f" + rest.substring(cut).trim();
+            }
+            rows.add(rest);
+        }
+        if (preview && rows.isEmpty()) {
+            rows.add("§f[Steve -> " + t("mir", "me") + "] " + t("Hallo!", "Hi!"));
+            rows.add("§f" + t("TPA-Anfrage von Alex", "TPA request from Alex"));
+        }
+        if (rows.isEmpty()) return;
+        int max = open ? 16 : 8;
+        if (rows.size() > max) rows = rows.subList(rows.size() - max, rows.size());
+
+        int height = rows.size() * 10 + 16;
+        float w = width * scale, h = height * scale;
+        float x = settings.chatX < 0 ? 332 : (float) (settings.chatX * screenW);
+        // Die Position merkt sich die Unterkante, damit neue Zeilen nach oben wachsen
+        float bottom = settings.chatY < 0 ? screenH - 40 : (float) (settings.chatY * screenH);
+        x = Math.max(0, Math.min(x, screenW - w));
+        float y = Math.max(0, Math.min(bottom, screenH) - h);
+        chatBoxX = x;
+        chatBoxY = y;
+        chatBoxW = w;
+        chatBoxH = h;
+
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(scale, scale);
+        g.fill(0, 0, width, height, 0x90000000);
+        g.fill(0, 0, width, 1, 0xFF9B5CF0);
+        g.text(font, t("Privat: MSG & TPA", "Private: MSG & TPA"), 4, 3, 0xFF9B5CF0);
+        for (int i = 0; i < rows.size(); i++) g.text(font, rows.get(i), 4, 14 + i * 10, 0xFFFFFFFF);
+        g.pose().popMatrix();
+    }
+
+    /** Den extra Chat mit der Maus verschieben. */
+    private static final class ChatMoveScreen extends Screen {
+        private boolean wasDown = true, dragging;
+        private float dragX, dragY;
+
+        ChatMoveScreen() {
+            super(Component.literal(t("Chat verschieben", "Move chat")));
+        }
+
+        @Override
+        protected void init() {
+            addRenderableWidget(Button.builder(Component.literal(t("Fertig", "Done")),
+                    b -> openScreen(new SettingsScreen())).bounds(width / 2 - 60, 20, 120, 20).build());
+        }
+
+        void draw(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+            drawPrivateChat(g, true);
+            boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
+                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            if (down && !wasDown && mouseX >= chatBoxX && mouseX < chatBoxX + chatBoxW
+                    && mouseY >= chatBoxY && mouseY < chatBoxY + chatBoxH) {
+                dragging = true;
+                dragX = mouseX - chatBoxX;
+                dragY = mouseY - (chatBoxY + chatBoxH);
+            }
+            if (dragging && down) {
+                settings.chatX = Math.max(0, mouseX - dragX) / width;
+                settings.chatY = Math.max(0, mouseY - dragY) / height;
+            } else if (dragging) {
+                dragging = false;
+                settings.save();
+            }
+            wasDown = down;
+        }
+
+        @Override
+        public boolean isPauseScreen() {
+            return false;
         }
     }
 
@@ -1853,7 +2061,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.15.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.16.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -1920,7 +2128,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.15.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.16.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
