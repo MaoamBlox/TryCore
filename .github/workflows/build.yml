@@ -1,12 +1,9 @@
-name: build
+name: probe
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
-permissions:
-  contents: write
+    branches: [probe]
 jobs:
-  build:
+  probe:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,16 +11,10 @@ jobs:
         with: { distribution: temurin, java-version: '25' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '9.8.0' }
-      - run: gradle build
-      - uses: actions/upload-artifact@v4
-        with: { name: TryCore, path: build/libs/*.jar }
-      # Fertige Datei zusätzlich in den Zweig "builds" legen (immer nur die neueste)
-      - name: Datei in Zweig builds legen
-        run: |
-          mkdir out && cp build/libs/*.jar out/
-          rm -f out/*-sources.jar
-          cd out
-          git init -q -b builds
-          git add .
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Build $GITHUB_SHA"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" builds
+      - run: gradle build -q
+      - run: |
+          jar=$(find ~/.gradle .gradle -name 'minecraft-client*.jar' -path '*26.2*' | head -1)
+          echo "JARPATH $jar"
+          javap -p -cp "$jar" net.minecraft.client.gui.GuiGraphicsExtractor | grep -E ' blit' || true
+          javap -p -cp "$jar" net.minecraft.client.renderer.RenderPipelines | grep -E 'GUI' || true
+          unzip -l "$jar" | grep -i 'TextureMetadataSection' || true
