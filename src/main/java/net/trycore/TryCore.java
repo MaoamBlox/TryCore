@@ -455,6 +455,13 @@ public class TryCore implements ClientModInitializer {
         private String dragging;          // welcher Regler gezogen wird
         private int editing = -1;         // welches Farbfeld getippt wird
         private String typed = "";
+        private int picking = -1;         // für welche Farbe die Farbauswahl offen ist
+        private float hue, sat, val;
+        private int picked = -1;          // letzte Farbe, zu der Farbton und Sättigung passen
+        private boolean pickerClick;
+        private static final int PICK_X = 98, PICK_W = 228, PICK_H = 152;
+        private static final int[] PRESETS = {0xFF3B3B, 0xFF9A1F, 0xFFD000, 0x35E04A, 0x7DF0C5,
+                0x2FC8FF, 0x3A55FF, 0x9B4DFF, 0xDB00B7, 0xFFFFFF, 0x101010};
 
         PopScreen() {
             super(Component.literal(t("TryCore Pop-Effekte", "TryCore Pop Effects")));
@@ -462,7 +469,13 @@ public class TryCore implements ClientModInitializer {
 
         @Override
         public boolean keyPressed(KeyEvent event) {
-            if (editing < 0) return super.keyPressed(event);
+            if (editing < 0) {
+                if (picking >= 0 && event.key() == 256) {          // Esc schließt nur die Farbauswahl
+                    picking = -1;
+                    return true;
+                }
+                return super.keyPressed(event);
+            }
             int key = event.key();
             if (key == 256 || key == 257 || key == 335) {          // Esc oder Enter
                 editing = -1;
@@ -521,6 +534,16 @@ public class TryCore implements ClientModInitializer {
             }
             if (clicked) editing = -1;
 
+            pickerClick = false;
+            if (clicked && picking >= 0) {
+                if (over(PICK_X, pickerY(), PICK_W, PICK_H)) {
+                    pickerClick = true;
+                    clicked = false;
+                } else {
+                    picking = -1;
+                }
+            }
+
             g.nextStratum();
             g.pose().pushMatrix();
             g.pose().translate(ox, oy);
@@ -529,6 +552,11 @@ public class TryCore implements ClientModInitializer {
             particles(g);
             chams(g);
             preview(g);
+            if (picking >= 0) {
+                clicked = pickerClick;
+                g.nextStratum();
+                picker(g);
+            }
             g.pose().popMatrix();
         }
 
@@ -792,14 +820,112 @@ public class TryCore implements ClientModInitializer {
         private void colorRow(GuiGraphicsExtractor g, String label, int textY, int index) {
             g.text(font, label, 12, textY + 1, TEXT);
             g.fill(226, textY - 2, 239, textY + 11, withAlpha(color(index), 255));
-            boolean active = editing == index;
-            box(g, 242, textY - 4, 80, 17, BOX, active ? PINK : EDGE);
-            String value = active ? "#" + typed + "_" : String.format("#%06X", color(index) & 0xFFFFFF);
+            box(g, 242, textY - 4, 80, 17, BOX, picking == index ? PINK : EDGE);
+            String value = String.format("#%06X", color(index) & 0xFFFFFF);
             g.text(font, value, 282 - font.width(value) / 2, textY + 1, TEXT);
             if (clicked && over(226, textY - 4, 96, 17)) {
-                editing = index;
+                picking = index;
+                picked = -1;
+            }
+        }
+
+        // ---------- Farbauswahl ----------
+
+        /** Oben stehende Farben bekommen die Auswahl darunter, untere darüber. */
+        private int pickerY() {
+            return picking < 2 ? 116 : 42;
+        }
+
+        private void picker(GuiGraphicsExtractor g) {
+            int y = pickerY(), svX = PICK_X + 8, svY = y + 8, svW = 150, svH = 99;
+            int hueX = svX + svW + 8, hueW = 14;
+            box(g, PICK_X, y, PICK_W, PICK_H, 0xFF140F1C, PINK);
+
+            if ((color(picking) & 0xFFFFFF) != picked) readColor(color(picking));
+            if (clicked && over(svX, svY, svW, svH)) dragging = "pickSV";
+            if (clicked && over(hueX - 2, svY, hueW + 4, svH)) dragging = "pickHue";
+            if ("pickSV".equals(dragging)) {
+                sat = (float) Math.max(0, Math.min(1, (mx - svX) / svW));
+                val = 1 - (float) Math.max(0, Math.min(1, (my - svY) / svH));
+                apply();
+            } else if ("pickHue".equals(dragging)) {
+                hue = (float) Math.max(0, Math.min(0.999, (my - svY) / svH));
+                apply();
+            }
+
+            // Fläche: nach rechts kräftiger, nach unten dunkler
+            for (int px = 0; px < svW; px += 3) {
+                for (int py = 0; py < svH; py += 3) {
+                    g.fill(svX + px, svY + py, svX + px + 3, svY + py + 3,
+                            0xFF000000 | hsv(hue, px / (float) (svW - 3), 1 - py / (float) (svH - 3)));
+                }
+            }
+            for (int py = 0; py < svH; py += 3) {
+                g.fill(hueX, svY + py, hueX + hueW, svY + py + 3, 0xFF000000 | hsv(py / (float) svH, 1, 1));
+            }
+            int cx = svX + Math.round(sat * (svW - 1)), cy = svY + Math.round((1 - val) * (svH - 1));
+            box(g, cx - 4, cy - 4, 9, 9, 0xFF000000 | color(picking), 0xFFFFFFFF);
+            int hy = svY + Math.round(hue * svH);
+            g.fill(hueX - 2, hy - 1, hueX + hueW + 2, hy + 2, 0xFFFFFFFF);
+
+            // Rechts: aktuelle Farbe und Fertig
+            int rx = hueX + hueW + 8, rw = PICK_X + PICK_W - rx - 6;
+            g.fill(rx, svY, rx + rw, svY + 34, 0xFF000000 | color(picking));
+            if (button(g, "OK", rx, svY + svH - 17, rw, true, GREEN_ON)) {
+                picking = -1;
+                editing = -1;
+                settings.save();
+                return;
+            }
+
+            // Fertige Farben
+            for (int i = 0; i < PRESETS.length; i++) {
+                int sx = svX + i * 19;
+                box(g, sx, y + 112, 16, 14, 0xFF000000 | PRESETS[i], EDGE);
+                if (clicked && over(sx, y + 112, 16, 14)) {
+                    setColor(picking, PRESETS[i]);
+                    settings.save();
+                }
+            }
+
+            // Farbcode zum selbst Eintippen
+            boolean active = editing == picking;
+            box(g, svX, y + 131, 80, 16, BOX, active ? PINK : EDGE);
+            String value = active ? "#" + typed + "_" : String.format("#%06X", color(picking) & 0xFFFFFF);
+            g.text(font, value, svX + 40 - font.width(value) / 2, y + 135, TEXT);
+            g.text(font, t("Code eintippen", "Type a code"), svX + 88, y + 135, 0xFF9A93A6);
+            if (clicked && over(svX, y + 131, 80, 16)) {
+                editing = picking;
                 typed = "";
             }
+        }
+
+        private void apply() {
+            picked = hsv(hue, sat, val);
+            setColor(picking, picked);
+        }
+
+        private void readColor(int rgb) {
+            float r = (rgb >> 16 & 255) / 255f, gr = (rgb >> 8 & 255) / 255f, b = (rgb & 255) / 255f;
+            float max = Math.max(r, Math.max(gr, b)), d = max - Math.min(r, Math.min(gr, b));
+            val = max;
+            sat = max == 0 ? 0 : d / max;
+            hue = 0;
+            if (d > 0) {
+                float h = max == r ? (gr - b) / d : max == gr ? (b - r) / d + 2 : (r - gr) / d + 4;
+                hue = (h / 6 + 1) % 1;
+            }
+            picked = rgb & 0xFFFFFF;
+        }
+
+        private static int hsv(float h, float s, float v) {
+            float sector = (h % 1) * 6;
+            int i = (int) sector;
+            float f = sector - i, p = v * (1 - s), q = v * (1 - s * f), u = v * (1 - s * (1 - f));
+            float r = i == 0 || i == 5 ? v : i == 1 ? q : i == 4 ? u : p;
+            float gr = i == 1 || i == 2 ? v : i == 0 ? u : i == 3 ? q : p;
+            float b = i == 3 || i == 4 ? v : i == 2 ? u : i == 5 ? q : p;
+            return Math.round(r * 255) << 16 | Math.round(gr * 255) << 8 | Math.round(b * 255);
         }
 
         /** Füllt ein Viereck Zeile für Zeile. */
@@ -2195,7 +2321,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.18.2 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.19.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2262,7 +2388,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.18.2 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.19.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
