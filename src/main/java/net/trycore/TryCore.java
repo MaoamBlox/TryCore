@@ -1607,6 +1607,8 @@ public class TryCore implements ClientModInitializer {
 
     /** Private Nachrichten (MSG/PN) und TPA-Meldungen. Normale Chatnachrichten passen nicht. */
     private static final Pattern[] PRIVATE = {
+            Pattern.compile("^.{0,12}»\\s*(Du hast [.*]?\\w{1,16}|[.*]?\\w{1,16} hat dir) eine TPA geschickt.*",
+                    Pattern.DOTALL),
             Pattern.compile("^\\s*\\[[^\\]]{0,40}(->|→|➜)[^\\]]{0,40}\\].*"),
             Pattern.compile("^\\s*\\[?(MSG|PN|Nachricht)\\]?\\s*[|:»]?\\s.*", Pattern.CASE_INSENSITIVE),
             Pattern.compile("^(Von|An|From|To) [.*]?\\w{1,16}\\s*[:»].*"),
@@ -1624,7 +1626,7 @@ public class TryCore implements ClientModInitializer {
     private static final Pattern MSG_SENT = Pattern.compile(
             "^\\s*(?<badge>[^\\x00-\\x7F»]{1,8}|[^\\w\\s]{0,3}\\s*MSG)\\s*an (?<name>[.*]?\\w{1,16}) » (?<text>.*)$");
     private static final Pattern MSG_PLAIN = Pattern.compile(
-            "^\\s*[^\\w\\s]{0,3}\\s*MSG\\s*(?<name>[.*]?\\w{1,16}) » (?<text>.*)$");
+            "^\\s*(?:\\x{C00CA}|[^\\w\\s]{0,3}\\s*MSG)\\s*(?<name>[.*]?\\w{1,16}) » (?<text>.*)$");
 
     /** Erkennt MSGs im TryCity-Format und trägt sie auch ins Nachrichten-Fenster ein. */
     private static boolean readServerMsg(String line) {
@@ -2159,7 +2161,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.17.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.17.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2226,7 +2228,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.17.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.17.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
