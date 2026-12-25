@@ -380,6 +380,7 @@ public class TryCore implements ClientModInitializer {
                 }
             });
         }
+        ringTick(client);
         if (pops.isEmpty()) return;
         List<Vec3> todo = new ArrayList<>(pops);
         pops.clear();
@@ -394,10 +395,77 @@ public class TryCore implements ClientModInitializer {
                     popped = player;
                 }
             }
+            if (popped != null && popped != client.player && settings.ringMode == 2) addRing(popped.position());
             if (popped == null || (popped == client.player && !settings.popSelf)) continue;
             if (settings.popParticles) spawnParticles(client, popped.position());
             if (settings.popChams) spawnChams(client, popped.position(), popped.yBodyRot);
         }
+    }
+
+    // ---------- Kreis ----------
+
+    private record Ring(Vec3 center, long start) {}
+
+    private static final List<Ring> rings = new ArrayList<>();
+    private static final java.util.Set<java.util.UUID> dead = new java.util.HashSet<>();
+
+    private static void addRing(Vec3 center) {
+        rings.add(new Ring(center, System.currentTimeMillis()));
+    }
+
+    /** Erkennt Tode anderer Spieler und zeichnet die Kreise, die gerade laufen. */
+    private static void ringTick(Minecraft client) {
+        if (client.level == null || client.player == null) {
+            rings.clear();
+            dead.clear();
+            return;
+        }
+        for (Player player : client.level.players()) {
+            if (player == client.player) continue;
+            if (!player.isDeadOrDying()) dead.remove(player.getUUID());
+            else if (dead.add(player.getUUID()) && settings.ringMode == 1) addRing(player.position());
+        }
+        if (rings.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        double duration = settings.ringSeconds * 1000;
+        rings.removeIf(ring -> now - ring.start() >= duration);
+        try (var ignored = client.collectPerTickGizmos()) {
+            for (Ring ring : rings) {
+                double progress = Math.max(0.05, (now - ring.start()) / duration);
+                double radius = settings.ringSize * (1 - Math.pow(1 - progress, 3));
+                float alpha = (float) Math.min(1, (1 - progress) * 1.6);
+                // Ein großer und ein kleiner Ring darin
+                circle(ring.center().add(0, 0.15, 0), radius, alpha);
+                circle(ring.center().add(0, 0.2, 0), radius * 0.4, alpha);
+            }
+        }
+    }
+
+    /** Leuchtender Ring: breiter, durchsichtiger Schein und heller Kern. */
+    private static void circle(Vec3 center, double radius, float alpha) {
+        int glow = withAlpha(settings.ringColor, (int) (70 * alpha));
+        int core = withAlpha(settings.ringColor, (int) (255 * alpha));
+        int light = withAlpha(mix(settings.ringColor, 0xFFFFFF), (int) (230 * alpha));
+        Vec3 last = center.add(radius, 0, 0);
+        for (int i = 1; i <= 48; i++) {
+            double angle = i * Math.PI * 2 / 48;
+            Vec3 next = center.add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+            Gizmos.line(last, next, glow, 14);
+            Gizmos.line(last, next, core, 6);
+            Gizmos.line(last, next, light, 2);
+            last = next;
+        }
+    }
+
+    private static int mix(int a, int b) {
+        return ((a >> 16 & 255) + (b >> 16 & 255)) / 2 << 16 | ((a >> 8 & 255) + (b >> 8 & 255)) / 2 << 8
+                | ((a & 255) + (b & 255)) / 2;
+    }
+
+    /** Für das Mixin: soll dieser Spieler seine Totems hochhalten? */
+    public static boolean highTotems(int entityId) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        return settings != null && settings.highTotems && player != null && player.getId() != entityId;
     }
 
     private static void spawnParticles(Minecraft client, Vec3 pos) {
@@ -452,7 +520,7 @@ public class TryCore implements ClientModInitializer {
 
 
     /** Eigenes Fenster für die Pop-Effekte, selbst gezeichnet. Alle Maße in 592 x 303. */
-    private static final class PopScreen extends Screen {
+    private static class PopScreen extends Screen {
         private static final int PW = 592, PH = 303;
         private static final int PANEL = 0xF5110D18, BOX = 0xFF1B1526, EDGE = 0xFF5A2A78,
                 PURPLE_DARK = 0xFF7A2FA8, PINK = 0xFFD455EA, GREEN_ON = 0xFF35C46A, TEXT = 0xFFD8D3E0;
@@ -509,12 +577,14 @@ public class TryCore implements ClientModInitializer {
         }
 
         private int color(int i) {
+            if (i == 4) return settings.ringColor;
             return i == 0 ? settings.popColor1 : i == 1 ? settings.popColor2
                     : i == 2 ? settings.popFill : settings.popOutline;
         }
 
         private void setColor(int i, int value) {
-            if (i == 0) settings.popColor1 = value;
+            if (i == 4) settings.ringColor = value;
+            else if (i == 0) settings.popColor1 = value;
             else if (i == 1) settings.popColor2 = value;
             else if (i == 2) settings.popFill = value;
             else settings.popOutline = value;
@@ -560,10 +630,7 @@ public class TryCore implements ClientModInitializer {
             g.pose().pushMatrix();
             g.pose().translate(ox, oy);
             g.pose().scale(scale, scale);
-            frame(g);
-            particles(g);
-            chams(g);
-            preview(g);
+            content(g);
             if (picking >= 0) {
                 clicked = pickerClick;
                 g.nextStratum();
@@ -572,7 +639,15 @@ public class TryCore implements ClientModInitializer {
             g.pose().popMatrix();
         }
 
-        private void frame(GuiGraphicsExtractor g) {
+        /** Inhalt des Fensters; "Kreis & Totems" zeichnet hier etwas anderes. */
+        void content(GuiGraphicsExtractor g) {
+            frame(g);
+            particles(g);
+            chams(g);
+            preview(g);
+        }
+
+        void frame(GuiGraphicsExtractor g) {
             g.fill(0, 0, PW, PH, 0xFF08060C);
             box(g, 2, 2, PW - 4, PH - 4, PANEL, PURPLE_DARK);
             for (int cx : new int[]{0, PW - 12}) {
@@ -763,7 +838,7 @@ public class TryCore implements ClientModInitializer {
             g.fill(x + 1, y + 1, x + w - 1, y + h - 1, fill);
         }
 
-        private void big(GuiGraphicsExtractor g, String text, int x, int y) {
+        void big(GuiGraphicsExtractor g, String text, int x, int y) {
             g.pose().pushMatrix();
             g.pose().translate(x, y);
             g.pose().scale(1.3f, 1.3f);
@@ -771,7 +846,7 @@ public class TryCore implements ClientModInitializer {
             g.pose().popMatrix();
         }
 
-        private void right(GuiGraphicsExtractor g, String text, int x, int y) {
+        void right(GuiGraphicsExtractor g, String text, int x, int y) {
             g.text(font, text, x - font.width(text), y, TEXT);
         }
 
@@ -779,7 +854,7 @@ public class TryCore implements ClientModInitializer {
             g.item(new ItemStack(Items.TOTEM_OF_UNDYING), x, y);
         }
 
-        private boolean button(GuiGraphicsExtractor g, String label, int x, int y, int w,
+        boolean button(GuiGraphicsExtractor g, String label, int x, int y, int w,
                                boolean active, int accent) {
             boolean hover = over(x, y, w, 17);
             box(g, x, y, w, 17, hover ? 0xFF2C2240 : BOX, active ? accent : EDGE);
@@ -788,7 +863,7 @@ public class TryCore implements ClientModInitializer {
         }
 
         /** Runder Schiebeschalter, gibt true beim Anklicken zurück. */
-        private boolean pill(GuiGraphicsExtractor g, int x, int y, boolean on) {
+        boolean pill(GuiGraphicsExtractor g, int x, int y, boolean on) {
             pillShape(g, x, y, on);
             return clicked && over(x, y, 28, 14);
         }
@@ -813,7 +888,7 @@ public class TryCore implements ClientModInitializer {
             g.fill(cx - 4, cy - 4, cx + 4, cy + 4, 0xFFF4F4F4);
         }
 
-        private double slider(GuiGraphicsExtractor g, String name, int textY, double min, double max,
+        double slider(GuiGraphicsExtractor g, String name, int textY, double min, double max,
                               double step, double value) {
             int x = 193, w = 72, y = textY + 2;
             if (clicked && over(x - 5, y - 5, w + 10, 13)) dragging = name;
@@ -829,7 +904,7 @@ public class TryCore implements ClientModInitializer {
             return value;
         }
 
-        private void colorRow(GuiGraphicsExtractor g, String label, int textY, int index) {
+        void colorRow(GuiGraphicsExtractor g, String label, int textY, int index) {
             g.text(font, label, 12, textY + 1, TEXT);
             g.fill(226, textY - 2, 239, textY + 11, withAlpha(color(index), 255));
             box(g, 242, textY - 4, 80, 17, BOX, picking == index ? PINK : EDGE);
@@ -845,7 +920,7 @@ public class TryCore implements ClientModInitializer {
 
         /** Oben stehende Farben bekommen die Auswahl darunter, untere darüber. */
         private int pickerY() {
-            return picking < 2 ? 116 : 42;
+            return picking == 4 ? 92 : picking < 2 ? 116 : 42;
         }
 
         private void picker(GuiGraphicsExtractor g) {
@@ -964,6 +1039,54 @@ public class TryCore implements ClientModInitializer {
                 int x = (int) Math.round(a[0] + (b[0] - a[0]) * i / steps);
                 int y = (int) Math.round(a[1] + (b[1] - a[1]) * i / steps);
                 g.fill(x, y, x + width, y + width, color);
+            }
+        }
+    }
+
+    /** Einstellungen für den Kreis und die hochgehaltenen Totems. */
+    private static final class RingScreen extends PopScreen {
+        @Override
+        void content(GuiGraphicsExtractor g) {
+            frame(g);
+            big(g, t("KREIS", "RING"), 12, 7);
+            g.fill(8, 21, 332, 22, 0xFF5A2A78);
+
+            g.text(font, t("Kreis anzeigen", "Show ring"), 12, 33, 0xFFD8D3E0);
+            String[] modes = {t("Aus", "Off"), t("Bei Tod", "On death"), t("Bei Totem-Pop", "On totem pop")};
+            int[] xs = {104, 149, 226}, ws = {42, 74, 100};
+            for (int i = 0; i < 3; i++) {
+                if (button(g, modes[i], xs[i], 29, ws[i], settings.ringMode == i, 0xFFD455EA)) {
+                    settings.ringMode = i;
+                    settings.save();
+                }
+            }
+            colorRow(g, t("Farbe", "Colour"), 60, 4);
+            g.text(font, t("Größe", "Size"), 12, 85, 0xFFD8D3E0);
+            settings.ringSize = slider(g, "ringSize", 85, 1, 10, 0.5, settings.ringSize);
+            right(g, String.format(Locale.US, "%.1f", settings.ringSize), 321, 85);
+            g.text(font, t("Dauer", "Duration"), 12, 107, 0xFFD8D3E0);
+            settings.ringSeconds = slider(g, "ringSeconds", 107, 0.5, 5, 0.1, settings.ringSeconds);
+            right(g, String.format(Locale.US, "%.1f s", settings.ringSeconds), 321, 107);
+            if (button(g, t("▶ Im Spiel testen", "▶ Test in game"), 12, 128, 110, true, 0xFF35C46A)) {
+                later(() -> {
+                    LocalPlayer player = Minecraft.getInstance().player;
+                    openScreen(null);
+                    // Ein Stück vor dir, damit man ihn gut sieht
+                    if (player != null) addRing(player.position().add(player.getLookAngle().multiply(4, 0, 4)));
+                });
+            }
+
+            big(g, "TOTEMS", 345, 7);
+            g.fill(342, 21, 584, 22, 0xFF5A2A78);
+            g.text(font, t("Gegner hält Totems hoch", "Enemies hold totems high"), 346, 33, 0xFFD8D3E0);
+            if (pill(g, 556, 30, settings.highTotems)) {
+                settings.highTotems = !settings.highTotems;
+                settings.save();
+            }
+            g.text(font, t("Nur bei dir zu sehen.", "Only you can see this."), 346, 52, 0xFF9A93A6);
+
+            if (button(g, t("Zurück", "Back"), 12, 275, 50, false, 0xFFD455EA)) {
+                later(() -> openScreen(new SettingsScreen()));
             }
         }
     }
@@ -1227,6 +1350,11 @@ public class TryCore implements ClientModInitializer {
         int popColor2 = 0x7DF0C6;
         int popAmount = 100;
         boolean popChams = true;
+        int ringMode = 0;          // 0 aus, 1 bei Tod, 2 bei Totem-Pop
+        int ringColor = 0x6FA8FF;
+        double ringSize = 4;
+        double ringSeconds = 1.5;
+        boolean highTotems = false;
         int popLook = 2;
         int popFill = 0xDB00B7;
         int popOpacity = 38;
@@ -1508,11 +1636,17 @@ public class TryCore implements ClientModInitializer {
                 settings.armorPercent = settings.armorPercent >= 30 ? 5 : settings.armorPercent + 5;
                 settings.save();
             }
-            if (tile(g, 8, rowY(4), 360, item(Items.BLAZE_ROD), t("Pop-Effekte...", "Pop effects..."),
-                    t("Totem-Pop anpassen", "Totem pop look"), null,
+            if (tile(g, 8, rowY(4), 178, item(Items.BLAZE_ROD), t("Pop-Effekte...", "Pop effects..."),
+                    t("Totem-Pop", "Totem pop"), null,
                     t("Farben für Partikel und Figur,", "Colours for particles and figure"),
                     t("wenn ein Totem poppt.", "when a totem pops."))) {
                 later(() -> openScreen(new PopScreen()));
+            }
+            if (tile(g, 190, rowY(4), 178, item(Items.ENDER_EYE), t("Kreis & Totems", "Ring & totems"),
+                    t("Ring und Haltung", "Ring and pose"), null,
+                    t("Kreis bei Tod oder Totem-Pop,", "Ring on death or totem pop,"),
+                    t("Totems beim Gegner hochhalten.", "raised totems on enemies."))) {
+                later(() -> openScreen(new RingScreen()));
             }
             if (tile(g, 8, rowY(5), 178, item(Items.CLOCK), t("Effekt-Timer", "Effect timer"),
                     settings.effectTimer ? t("AN", "ON") : t("AUS", "OFF"), null,
@@ -2538,7 +2672,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.22.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.23.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2599,7 +2733,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.22.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.23.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
