@@ -1,5 +1,6 @@
 package net.trycore;
 
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -108,7 +109,14 @@ public class TryCore implements ClientModInitializer {
         ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> {
             if (overlay) return true;
             String plain = message.getString().replaceAll("§.", "");
+            msgName = null;
+            msgOwn = false;
             boolean msg = onTryCity() && readServerMsg(plain);
+            // Ton bei neuer MSG oder TPA-Anfrage
+            if (settings.msgSound && onTryCity() && ((msg && !msgOwn) || TPA_TO_ME.matcher(plain).find())) {
+                LocalPlayer me = Minecraft.getInstance().player;
+                if (me != null) me.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP, 1f, 1.4f);
+            }
             if (!msg) Messages.handle(plain);
             // TPAs und private Nachrichten kommen in den extra Chat statt in den normalen
             if (settings.chatSplit && onTryCity() && (msg || isPrivate(plain) || !actions(message).isEmpty())) {
@@ -162,6 +170,10 @@ public class TryCore implements ClientModInitializer {
                 }
                 if (s instanceof TotemMoveScreen totemMove) {
                     totemMove.draw(graphics, mouseX, mouseY);
+                    return;
+                }
+                if (s instanceof EffectMoveScreen effectMove) {
+                    effectMove.draw(graphics, mouseX, mouseY);
                     return;
                 }
                 // TryCore-Menü
@@ -1195,6 +1207,12 @@ public class TryCore implements ClientModInitializer {
         boolean armorWarn = true;
         int armorPercent = 10;
         boolean chatSplit = true;
+        boolean quickReply = true;
+        boolean msgSound = true;
+        boolean effectTimer = true;
+        double effectX = -1;
+        double effectY = -1;
+        int effectSize = 100;
         String msgBadge = "";
         boolean chatTimes = true;
         int chatSize = 100;
@@ -1495,6 +1513,19 @@ public class TryCore implements ClientModInitializer {
                     t("wenn ein Totem poppt.", "when a totem pops."))) {
                 later(() -> openScreen(new PopScreen()));
             }
+            if (tile(g, 8, rowY(5), 178, item(Items.CLOCK), t("Effekt-Timer", "Effect timer"),
+                    settings.effectTimer ? t("AN", "ON") : t("AUS", "OFF"), null,
+                    t("Zeigt, wie lange deine", "Shows how long your"),
+                    t("Effekte noch laufen.", "effects will last."))) {
+                settings.effectTimer = !settings.effectTimer;
+                settings.save();
+            }
+            if (tile(g, 190, rowY(5), 178, SettingsScreen::crosshair, t("Anpassen", "Adjust"),
+                    t("Ort & Größe", "Place & size"), null,
+                    t("Effekt-Timer verschieben und", "Move and resize"),
+                    t("größer oder kleiner machen.", "the effect timer."))) {
+                later(() -> openScreen(new EffectMoveScreen()));
+            }
         }
 
         // ---------- Kategorie Chat ----------
@@ -1535,6 +1566,20 @@ public class TryCore implements ClientModInitializer {
                     t("Zeigt z. B. [19:48] vor jeder", "Shows e.g. [19:48] before each"),
                     t("Nachricht vom Server.", "message from the server."))) {
                 settings.chatTimes = !settings.chatTimes;
+                settings.save();
+            }
+            if (tile(g, 8, rowY(4), 178, item(Items.BELL), t("MSG-Ton", "MSG sound"),
+                    settings.msgSound ? t("AN", "ON") : t("AUS", "OFF"), null,
+                    t("Ton bei neuer MSG", "Sound on new MSG"),
+                    t("oder TPA-Anfrage.", "or TPA request."))) {
+                settings.msgSound = !settings.msgSound;
+                settings.save();
+            }
+            if (tile(g, 190, rowY(4), 178, item(Items.FEATHER), t("Schnell antworten", "Quick reply"),
+                    settings.quickReply ? t("AN", "ON") : t("AUS", "OFF"), null,
+                    t("Chat öffnen und MSG im extra", "Open chat and click a MSG"),
+                    t("Chat anklicken.", "in the private chat."))) {
+                settings.quickReply = !settings.quickReply;
                 settings.save();
             }
         }
@@ -1727,6 +1772,10 @@ public class TryCore implements ClientModInitializer {
     private static final Pattern MSG_PLAIN = Pattern.compile(
             "^\\s*(?:\\x{C00CA}|[^\\w\\s]{0,3}\\s*MSG)\\s*(?<name>[.*]?\\w{1,16}) » (?<text>.*)$");
 
+    private static final Pattern TPA_TO_ME = Pattern.compile("^.{0,12}»\\s*[.*]?\\w{1,16} hat dir eine TPA geschickt");
+    private static String msgName;    // Gegenüber der gerade gelesenen MSG
+    private static boolean msgOwn;    // selbst geschickt?
+
     /** Erkennt MSGs im TryCity-Format und trägt sie auch ins Nachrichten-Fenster ein. */
     private static boolean readServerMsg(String line) {
         Matcher sent = MSG_SENT.matcher(line);
@@ -1738,6 +1787,8 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             Messages.add(sent.group("name"), sent.group("text"), true);
+            msgName = sent.group("name");
+            msgOwn = true;
             return true;
         }
         Matcher received = MSG_PLAIN.matcher(line);
@@ -1747,6 +1798,7 @@ public class TryCore implements ClientModInitializer {
         }
         if (!received.matches()) return false;
         Messages.add(received.group("name"), received.group("text"), false);
+        msgName = received.group("name");
         return true;
     }
 
@@ -1770,7 +1822,7 @@ public class TryCore implements ClientModInitializer {
     }
 
     /** Position eines gezeichneten Knopfs im extra Chat. */
-    private record Hit(float x, float y, float w, float h, String command) {}
+    private record Hit(float x, float y, float w, float h, String command, String reply) {}
 
     private static final List<Hit> hits = new ArrayList<>();
 
@@ -1782,7 +1834,7 @@ public class TryCore implements ClientModInitializer {
             if (width > 0 && style.getClickEvent() instanceof ClickEvent.RunCommand run) {
                 String command = run.command().startsWith("/") ? run.command().substring(1) : run.command();
                 if (command.toLowerCase(Locale.ROOT).startsWith("tp")) {
-                    hits.add(new Hit(startX + offset[0] * scale, y - scale, width * scale, 11 * scale, command));
+                    hits.add(new Hit(startX + offset[0] * scale, y - scale, width * scale, 11 * scale, command, null));
                 }
             }
             offset[0] += width;
@@ -1797,14 +1849,27 @@ public class TryCore implements ClientModInitializer {
         for (Hit hit : hits) {
             if (mouseX >= hit.x() && mouseX < hit.x() + hit.w()
                     && mouseY >= hit.y() && mouseY < hit.y() + hit.h()) {
-                player.connection.sendCommand(hit.command());
+                if (hit.reply() == null) player.connection.sendCommand(hit.command());
+                else reply(hit.reply());
                 return true;
             }
         }
         return false;
     }
 
-    private record Line(Component text, long time, String clock) {}
+    /** Schreibt "/msg Name " in die offene Chat-Eingabe. Abschicken muss man selbst. */
+    private static void reply(String name) {
+        Screen screen = currentScreen();
+        if (screen == null) return;
+        for (Object child : screen.children()) {
+            if (child instanceof EditBox input) {
+                input.setValue("/" + config.sendCommand.replace("{name}", name).replace("{text}", ""));
+                return;
+            }
+        }
+    }
+
+    private record Line(Component text, long time, String clock, String reply) {}
 
     private static final List<Line> privateLines = new ArrayList<>();
     private static float chatBoxX, chatBoxY, chatBoxW, chatBoxH;
@@ -1821,7 +1886,7 @@ public class TryCore implements ClientModInitializer {
     }
 
     private static void addPrivate(Component message) {
-        privateLines.add(new Line(message, System.currentTimeMillis(), clockNow()));
+        privateLines.add(new Line(message, System.currentTimeMillis(), clockNow(), msgName));
         if (privateLines.size() > 50) privateLines.remove(0);
     }
 
@@ -1842,12 +1907,16 @@ public class TryCore implements ClientModInitializer {
 
         Font font = client.font;
         List<FormattedCharSequence> rows = new ArrayList<>();
+        List<String> replies = new ArrayList<>();   // je Zeile: Name zum Antworten oder null
         for (Line line : privateLines) {
             if (!open && now - line.time() > 60_000) continue;
             Component text = settings.chatTimes
                     ? Component.literal("§8[" + line.clock() + "] §r").append(line.text())
                     : line.text();
-            rows.addAll(font.split(text, width - 8));
+            for (FormattedCharSequence part : font.split(text, width - 8)) {
+                rows.add(part);
+                replies.add(line.reply());
+            }
         }
         if (preview && rows.isEmpty()) {
             rows.addAll(font.split(Component.literal("§9MSG §bSteve §7» §f" + t("Hallo!", "Hi!")), width - 8));
@@ -1857,7 +1926,10 @@ public class TryCore implements ClientModInitializer {
         hits.clear();
         if (rows.isEmpty()) return;
         int max = open ? 16 : 8;
-        if (rows.size() > max) rows = rows.subList(rows.size() - max, rows.size());
+        if (rows.size() > max) {
+            if (!replies.isEmpty()) replies = replies.subList(rows.size() - max, rows.size());
+            rows = rows.subList(rows.size() - max, rows.size());
+        }
 
         int height = 16;
         height += rows.size() * 10;
@@ -1878,11 +1950,18 @@ public class TryCore implements ClientModInitializer {
         g.fill(0, 0, width, height, 0x90000000);
         g.fill(0, 0, width, 1, 0xFF9B5CF0);
         g.text(font, t("Privat: MSG & TPA", "Private: MSG & TPA"), 4, 3, 0xFF9B5CF0);
-        int rowY = 14;
+        int rowY = 14, index = 0;
         for (FormattedCharSequence row : rows) {
             g.text(font, row, 4, rowY, 0xFFFFFFFF);
             // Die Knöpfe stehen im Text des Servers; bei offenem Chat sind sie anklickbar
-            if (open && !preview) addHits(font, row, x + 4 * scale, y + rowY * scale, scale);
+            if (open && !preview) {
+                addHits(font, row, x + 4 * scale, y + rowY * scale, scale);
+                String reply = index < replies.size() ? replies.get(index) : null;
+                if (reply != null && settings.quickReply) {
+                    hits.add(new Hit(x, y + (rowY - 1) * scale, w, 10 * scale, null, reply));
+                }
+            }
+            index++;
             rowY += 10;
         }
         g.pose().popMatrix();
@@ -1971,6 +2050,8 @@ public class TryCore implements ClientModInitializer {
         int width = client.getWindow().getGuiScaledWidth();
         int height = client.getWindow().getGuiScaledHeight();
 
+        if (settings.effectTimer && !(currentScreen() instanceof EffectMoveScreen)) drawEffects(g, false);
+
         // Beim Verschieben zeichnet das Menü den Zähler selbst
         if (settings.totemCounter && !(currentScreen() instanceof TotemMoveScreen)) drawTotems(g);
 
@@ -1987,6 +2068,122 @@ public class TryCore implements ClientModInitializer {
                 g.text(client.font, "⚠ " + left, 22, y + 4, 0xFFFF6E64);
                 y += 18;
             }
+        }
+    }
+
+    private static float effectBoxX, effectBoxY, effectBoxW, effectBoxH;
+
+    private record Effect(String name, String time, int color, boolean ending) {}
+
+    /** Liste der aktiven Effekte mit Restzeit. preview = Beispiele zeigen, falls keiner aktiv ist. */
+    private static void drawEffects(GuiGraphicsExtractor g, boolean preview) {
+        Minecraft client = Minecraft.getInstance();
+        LocalPlayer player = client.player;
+        if (player == null) return;
+        List<Effect> list = new ArrayList<>();
+        for (MobEffectInstance active : player.getActiveEffects()) {
+            String name = active.getEffect().value().getDisplayName().getString();
+            int level = active.getAmplifier() + 1;
+            if (level > 1) name += " " + (level <= 5 ? new String[]{"II", "III", "IV", "V"}[level - 2] : level);
+            int seconds = active.getDuration() / 20;
+            String time = active.isInfiniteDuration() ? "∞"
+                    : String.format("%d:%02d", seconds / 60, seconds % 60);
+            list.add(new Effect(name, time, active.getEffect().value().getColor(),
+                    !active.isInfiniteDuration() && seconds < 10));
+        }
+        if (list.isEmpty() && preview) {
+            list.add(new Effect(t("Stärke II", "Strength II"), "1:30", 0xFFC700, false));
+            list.add(new Effect(t("Schnelligkeit", "Speed"), "0:08", 0x33EBFF, true));
+        }
+        if (list.isEmpty()) return;
+
+        Font font = client.font;
+        int w = 60;
+        for (Effect effect : list) w = Math.max(w, font.width(effect.name()) + font.width(effect.time()) + 18);
+        int h = list.size() * 13;
+        float scale = settings.effectSize / 100f;
+        int screenW = client.getWindow().getGuiScaledWidth();
+        int screenH = client.getWindow().getGuiScaledHeight();
+        float x = settings.effectX < 0 ? 3 : (float) (settings.effectX * screenW);
+        float y = settings.effectY < 0 ? screenH / 2f + 40 : (float) (settings.effectY * screenH);
+        x = Math.max(0, Math.min(x, screenW - w * scale));
+        y = Math.max(0, Math.min(y, screenH - h * scale));
+        effectBoxX = x;
+        effectBoxY = y;
+        effectBoxW = w * scale;
+        effectBoxH = h * scale;
+
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(scale, scale);
+        int rowY = 0;
+        for (Effect effect : list) {
+            g.fill(0, rowY, w, rowY + 12, 0x90000000);
+            g.fill(0, rowY, 2, rowY + 12, 0xFF000000 | effect.color());
+            g.text(font, effect.name(), 6, rowY + 2, 0xFFFFFFFF);
+            g.text(font, effect.time(), w - 4 - font.width(effect.time()), rowY + 2,
+                    effect.ending() ? 0xFFFF6E64 : 0xFFB8B8C4);
+            rowY += 13;
+        }
+        g.pose().popMatrix();
+    }
+
+    /** Effekt-Timer verschieben und Größe ändern. */
+    private static final class EffectMoveScreen extends Screen {
+        private boolean wasDown = true, dragging;
+        private float dragX, dragY;
+
+        EffectMoveScreen() {
+            super(Component.literal(t("Effekt-Timer anpassen", "Adjust effect timer")));
+        }
+
+        @Override
+        protected void init() {
+            addRenderableWidget(Button.builder(Component.literal(t("Kleiner", "Smaller")), b -> resize(-10))
+                    .bounds(width / 2 - 130, 20, 62, 20).build());
+            addRenderableWidget(Button.builder(Component.literal(t("Größer", "Larger")), b -> resize(10))
+                    .bounds(width / 2 - 64, 20, 62, 20).build());
+            addRenderableWidget(Button.builder(Component.literal(t("Zurücksetzen", "Reset")), b -> {
+                settings.effectSize = 100;
+                settings.effectX = -1;
+                settings.effectY = -1;
+                settings.save();
+            }).bounds(width / 2 + 2, 20, 80, 20).build());
+            addRenderableWidget(Button.builder(Component.literal(t("Fertig", "Done")),
+                    b -> openScreen(new SettingsScreen())).bounds(width / 2 + 86, 20, 44, 20).build());
+        }
+
+        private void resize(int step) {
+            settings.effectSize = Math.max(50, Math.min(200, settings.effectSize + step));
+            settings.save();
+        }
+
+        void draw(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+            drawEffects(g, true);
+            String size = t("Größe: ", "Size: ") + settings.effectSize + " %";
+            g.text(Minecraft.getInstance().font, size, (width - Minecraft.getInstance().font.width(size)) / 2,
+                    46, 0xFFFFFFFF);
+            boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
+                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            if (down && !wasDown && mouseX >= effectBoxX && mouseX < effectBoxX + effectBoxW
+                    && mouseY >= effectBoxY && mouseY < effectBoxY + effectBoxH) {
+                dragging = true;
+                dragX = mouseX - effectBoxX;
+                dragY = mouseY - effectBoxY;
+            }
+            if (dragging && down) {
+                settings.effectX = Math.max(0, mouseX - dragX) / width;
+                settings.effectY = Math.max(0, mouseY - dragY) / height;
+            } else if (dragging) {
+                dragging = false;
+                settings.save();
+            }
+            wasDown = down;
+        }
+
+        @Override
+        public boolean isPauseScreen() {
+            return false;
         }
     }
 
@@ -2321,7 +2518,7 @@ public class TryCore implements ClientModInitializer {
             if (now - lastTry < 5 * 60_000 || !onTryCity()) return;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.19.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.20.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -2388,7 +2585,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.19.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.20.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
