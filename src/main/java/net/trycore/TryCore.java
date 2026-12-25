@@ -133,9 +133,11 @@ public class TryCore implements ClientModInitializer {
         ItemTooltipCallback.EVENT.register((stack, context, type, lines) -> hovered = stack);
 
         ClientTickEvents.END_CLIENT_TICK.register(TryCore::alarmTick);
+        ClientTickEvents.END_CLIENT_TICK.register(TryCore::introTick);
         HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("trycore", "hud"),
                 (graphics, delta) -> {
                     drawHud(graphics);
+                    drawIntro(graphics);
                     // Beim Verschieben zeichnet das Menü den Chat selbst
                     if (!(currentScreen() instanceof ChatMoveScreen)) drawPrivateChat(graphics, false);
                 });
@@ -1333,6 +1335,7 @@ public class TryCore implements ClientModInitializer {
         boolean chatSplit = true;
         boolean quickReply = true;
         boolean msgSound = true;
+        boolean joinAnim = true;
         int msgTone = 0;
         boolean dropGuardOn = true;
         boolean effectTimer = true;
@@ -1765,6 +1768,22 @@ public class TryCore implements ClientModInitializer {
                     t("Oben mit - und + änderst du die Größe.", "Use - and + at the top to resize."))) {
                 settings.menuSize = 100;
                 settings.save();
+            }
+            if (tile(g, 8, rowY(2), 178, RING, t("Begrüßung", "Join animation"),
+                    settings.joinAnim ? t("AN", "ON") : t("AUS", "OFF"), null,
+                    t("Animation beim Joinen", "Animation when you join"),
+                    t("auf TryCity.", "TryCity."))) {
+                settings.joinAnim = !settings.joinAnim;
+                settings.save();
+            }
+            if (tile(g, 190, rowY(2), 178, NEXT, t("Ansehen", "Preview"),
+                    t("Jetzt abspielen", "Play it now"), null,
+                    t("Schließt das Menü und", "Closes the menu and"),
+                    t("spielt die Animation ab.", "plays the animation."))) {
+                later(() -> {
+                    openScreen(null);
+                    startIntro();
+                });
             }
         }
 
@@ -2467,6 +2486,105 @@ public class TryCore implements ClientModInitializer {
         return price == null ? 0 : price.now() * stack.getCount();
     }
 
+    // ---------- Begrüßung beim Joinen ----------
+
+    private static final long INTRO_MILLIS = 4200;
+    private static long introStart = -1;
+    private static boolean introShown;
+
+    /** Startet die Animation einmal je Verbindung, sobald die Welt zu sehen ist. */
+    private static void introTick(Minecraft client) {
+        if (client.getConnection() == null) {
+            introShown = false;
+            introStart = -1;
+            return;
+        }
+        if (introShown || !settings.joinAnim || !onTryCity() || client.player == null || client.level == null
+                || currentScreen() != null) return;
+        introShown = true;
+        startIntro();
+    }
+
+    private static void startIntro() {
+        introStart = System.currentTimeMillis();
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null) player.playSound(SoundEvents.PLAYER_LEVELUP, 0.7f, 0.8f);
+    }
+
+    /** 0 bis 1 zwischen den Zeitpunkten from und to (Sekunden). */
+    private static float phase(float time, float from, float to) {
+        return Math.max(0, Math.min(1, (time - from) / (to - from)));
+    }
+
+    private static void drawIntro(GuiGraphicsExtractor g) {
+        if (introStart < 0) return;
+        long passed = System.currentTimeMillis() - introStart;
+        if (passed >= INTRO_MILLIS) {
+            introStart = -1;
+            return;
+        }
+        Minecraft client = Minecraft.getInstance();
+        Font font = client.font;
+        int width = client.getWindow().getGuiScaledWidth();
+        int height = client.getWindow().getGuiScaledHeight();
+        float time = passed / 1000f;
+        float out = 1 - phase(time, 3.4f, 4.2f);          // am Ende ausblenden
+        int cx = width / 2, cy = height / 3;
+
+        // Dunkler Streifen, der sich in der Mitte öffnet
+        int half = (int) (34 * (1 - Math.pow(1 - phase(time, 0, 0.35f), 3)) * out);
+        g.fill(0, cy - half, width, cy + half, withAlpha(0x0B0810, (int) (170 * out)));
+        g.fill(0, cy - half - 1, width, cy - half, withAlpha(0x9B5CF0, (int) (255 * out)));
+        g.fill(0, cy + half, width, cy + half + 1, withAlpha(0x9B5CF0, (int) (255 * out)));
+
+        // Funken, die aus der Mitte fliegen
+        float burst = phase(time, 0.9f, 2.2f);
+        if (burst > 0 && burst < 1) {
+            for (int i = 0; i < 46; i++) {
+                double angle = i * 2.39996;
+                double far = (30 + (i % 7) * 16) * (1 - Math.pow(1 - burst, 3));
+                int x = cx + (int) (Math.cos(angle) * far * 1.8), y = cy + (int) (Math.sin(angle) * far * 0.7);
+                int size = i % 3 == 0 ? 3 : 2;
+                g.fill(x, y, x + size, y + size,
+                        withAlpha(i % 2 == 0 ? 0xC79BFF : 0x45D8FF, (int) (255 * (1 - burst))));
+            }
+        }
+
+        // Buchstaben fallen nacheinander von oben ein
+        String word = "TRYCORE";
+        float size = Math.min(4.5f, width / (font.width(word) * 1.4f));
+        float total = 0;
+        for (int i = 0; i < word.length(); i++) total += font.width(word.substring(i, i + 1)) * size + size;
+        float x = cx - (total - size) / 2;
+        for (int i = 0; i < word.length(); i++) {
+            String letter = word.substring(i, i + 1);
+            float p = phase(time, 0.2f + i * 0.09f, 0.75f + i * 0.09f);
+            // federt am Ende kurz nach
+            float q = p - 1, ease = 1 + 2.7f * q * q * q + 1.7f * q * q;
+            int alpha = (int) (255 * Math.min(1, p * 3) * out);
+            if (alpha > 8) {
+                g.pose().pushMatrix();
+                g.pose().translate(x, cy - size * 6 - (1 - ease) * 60 - (1 - out) * 20);
+                g.pose().scale(size, size);
+                g.text(font, letter, 1, 1, withAlpha(0x2E1A52, alpha));
+                g.text(font, letter, 0, 0, withAlpha(i < 3 ? 0xF4F0FA : 0x9B5CF0, alpha));
+                g.pose().popMatrix();
+            }
+            x += font.width(letter) * size + size;
+        }
+
+        // Linie und Untertitel
+        int line = (int) (total / 2 * phase(time, 1.0f, 1.5f));
+        g.fill(cx - line, cy + (int) (size * 3), cx + line, cy + (int) (size * 3) + 2,
+                withAlpha(0x45D8FF, (int) (255 * out)));
+        int alpha = (int) (255 * phase(time, 1.3f, 1.9f) * out);
+        if (alpha > 8) {
+            String hello = t("Willkommen auf TryCity, ", "Welcome to TryCity, ")
+                    + (client.player == null ? "" : client.player.getName().getString());
+            g.text(font, hello, cx - font.width(hello) / 2, cy + (int) (size * 3) + 8, withAlpha(0xD8D3E0, alpha));
+        }
+    }
+
     private static void drawHud(GuiGraphicsExtractor g) {
         Minecraft client = Minecraft.getInstance();
         LocalPlayer player = client.player;
@@ -2961,7 +3079,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.24.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.25.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3022,7 +3140,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.24.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.25.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
