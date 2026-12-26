@@ -5,6 +5,8 @@ version = '0.33.0'
 // Bis 26.2 nutzt Minecraft GLFW für Tastatur und Maus, danach SDL
 def oldInput = minecraft_version.startsWith('26.1') || minecraft_version.startsWith('26.2')
 sourceSets.main.java.srcDir(oldInput ? 'src/glfw/java' : 'src/sdl/java')
+// Ab 26.4 wird anders gezeichnet
+sourceSets.main.java.srcDir(oldInput || minecraft_version.startsWith('26.3') ? 'src/pre264/java' : 'src/v264/java')
 // 26.4.1 -> Datei für alle 26.4.x
 def family = minecraft_version.startsWith('26.1') ? minecraft_version : minecraft_version.tokenize('.').take(2).join('.')
 base { archivesName = 'TryCore' }

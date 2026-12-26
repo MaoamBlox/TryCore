@@ -6,8 +6,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { mc: '26.2', api: '0.161.2+26.2' }
-          - { mc: '26.3', api: '0.170.0+26.3' }
+          - { mc: '26.4', api: '' }
           - { mc: '26.4.1', api: '0.170.1+26.4.1' }
     runs-on: ubuntu-latest
     steps:
@@ -17,15 +16,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '9.8.0', cache-disabled: true }
       - run: |
-          set +e
-          gradle build -q -Pminecraft_version=${{ matrix.mc }} -Pfabric_api_version=${{ matrix.api }} >/dev/null 2>&1
-          jar=$(find ~/.gradle/caches/fabric-loom/${{ matrix.mc }} -name 'minecraft-client*.jar' | head -1)
-          cp="$jar:$(find ~/.gradle . -name '*.jar' | grep -E 'fabric-(rendering-v1|screen-api|api-base)' | tr '\n' ':')"
-          echo "=== ${{ matrix.mc }}"
-          unzip -l $jar | grep -oE 'net/minecraft/client/(gui|renderer)\S*(Pipeline)\S*\.class' | grep -v '\$'
-          javap -cp "$cp" -constants net.minecraft.client.gui.GuiPipeline net.minecraft.client.MouseHandler net.minecraft.client.gui.Gui 2>&1 | grep -iE 'class|interface|mouse|pos|scaled|GUI_|pipeline'
-          for c in net.minecraft.client.renderer.pipeline.RenderPipelines net.minecraft.client.gui.GuiPipelines net.minecraft.client.renderer.RenderPipelines; do javap -cp "$cp" "$c" 2>&1 | grep GUI_TEXTURED; done
-          for f in $(unzip -l $jar | grep -oE 'net/minecraft/client/\S+\.class' | grep Pipelines | grep -v '\$'); do echo "$f"; javap -cp $jar ${f%.class} 2>/dev/null | grep -E 'GUI_TEXTURED\b'; done
-          javap -cp "$cp" com.mojang.blaze3d.platform.Window | grep -E 'int get.*(Width|Height)'
-          gradle build -Pminecraft_version=${{ matrix.mc }} -Pfabric_api_version=${{ matrix.api }} 2>&1 | grep -A3 'error:' | sed "s#$PWD/##"
+          v="${{ matrix.api }}"
+          test -n "$v" || v=$(curl -sf https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml | grep -oE "<version>[^<]*\+${{ matrix.mc }}</version>" | sed -E 's/<[^>]+>//g' | sort -V | tail -1)
+          echo "api=$v"
+          gradle build -Pminecraft_version=${{ matrix.mc }} -Pfabric_api_version=$v 2>&1 | grep -E -A6 'error:|wrong|BUILD' | sed "s#$PWD/##"
           true

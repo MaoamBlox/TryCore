@@ -1,6 +1,5 @@
 package net.trycore;
 
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -11,7 +10,6 @@ import java.util.Optional;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
@@ -143,18 +141,15 @@ public class TryCore implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(Sold::tick);
         ClientSendMessageEvents.ALLOW_COMMAND.register(Away::allowCommand);
         ClientTickEvents.END_CLIENT_TICK.register(client -> PURPLE = Extras.accent());
-        HudElementRegistry.replaceElement(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CROSSHAIR,
-                original -> (graphics, delta) -> {
-                    Minecraft client = Minecraft.getInstance();
-                    if (!settings.crosshair || !client.options.getCameraType().isFirstPerson()) {
-                        original.extractRenderState(graphics, delta);
-                        return;
-                    }
-                    // Größe in echten Bildschirmpixeln, unabhängig von der GUI-Skalierung
-                    Extras.crosshair(graphics, client.getWindow().getGuiScaledWidth() / 2f,
-                            client.getWindow().getGuiScaledHeight() / 2f,
-                            settings.crossSize / (float) client.getWindow().getGuiScale());
-                });
+        Compat.crosshair(graphics -> {
+            Minecraft client = Minecraft.getInstance();
+            if (!settings.crosshair || !client.options.getCameraType().isFirstPerson()) return false;
+            // Größe in echten Bildschirmpixeln, unabhängig von der GUI-Skalierung
+            Extras.crosshair(graphics, client.getWindow().getGuiScaledWidth() / 2f,
+                    client.getWindow().getGuiScaledHeight() / 2f,
+                    settings.crossSize / (float) client.getWindow().getGuiScale());
+            return true;
+        });
         ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) ->
                 overlay || !settings.chatTimes ? message
                         : Component.literal("§8[" + clockNow() + "] §r").append(message));
@@ -164,8 +159,8 @@ public class TryCore implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(TryCore::alarmTick);
         ClientTickEvents.END_CLIENT_TICK.register(TryCore::introTick);
-        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("trycore", "hud"),
-                (graphics, delta) -> {
+        Compat.hud(Identifier.fromNamespaceAndPath("trycore", "hud"),
+                graphics -> {
                     drawHud(graphics);
                     Extras.hud(graphics);
                     Away.hud(graphics);
@@ -191,8 +186,8 @@ public class TryCore implements ClientModInitializer {
                 ScreenMouseEvents.allowMouseClick(screen).register((s, event) ->
                         !(event.button() == InputConstants.MOUSE_BUTTON_LEFT && clickPrivate(event.x(), event.y())));
             }
-            ScreenEvents.beforeExtract(screen).register((s, graphics, mouseX, mouseY, tick) -> hovered = null);
-            ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, tick) -> {
+            Compat.beforeExtract(screen, () -> hovered = null);
+            Compat.afterExtract(screen, (s, graphics, mouseX, mouseY) -> {
                 // Vorschau im Pop-Menü
                 if (s instanceof PopScreen popScreen) {
                     popScreen.drawExtras(graphics, mouseX, mouseY);
@@ -405,7 +400,7 @@ public class TryCore implements ClientModInitializer {
         // Ein Totem-Pop wird am Totem-Geräusch erkannt, das Minecraft an dem Spieler abspielt
         if (!soundListening) {
             soundListening = true;
-            client.getSoundManager().addListener((sound, events, range) -> {
+            Compat.onSound(client.getSoundManager(), sound -> {
                 if (sound.getIdentifier().equals(SoundEvents.TOTEM_USE.location())) {
                     pops.add(new Vec3(sound.getX(), sound.getY(), sound.getZ()));
                 }
@@ -1749,9 +1744,9 @@ public class TryCore implements ClientModInitializer {
             g.pose().pushMatrix();
             g.pose().translate(x, y);
             g.pose().scale(scale, scale);
-            g.blit(RenderPipelines.GUI_TEXTURED, introTexture("logo_c"), 0, 0, 0f, 0f, 160, 130, 160, 130,
+            Compat.blit(g, introTexture("logo_c"), 0, 0, 0f, 0f, 160, 130, 160, 130,
                     Extras.accent());
-            g.blit(RenderPipelines.GUI_TEXTURED, introTexture("logo_w"), 0, 0, 0f, 0f, 160, 130, 160, 130,
+            Compat.blit(g, introTexture("logo_w"), 0, 0, 0f, 0f, 160, 130, 160, 130,
                     0xFFFFFFFF);
             g.pose().popMatrix();
         }
@@ -2395,7 +2390,7 @@ public class TryCore implements ClientModInitializer {
             g.pose().pushMatrix();
             g.pose().translate((float) ((left / gui - menuX) / menuScale), (float) ((top / gui - menuY) / menuScale));
             g.pose().scale((float) (pixel / perUnit), (float) (pixel / perUnit));
-            g.blit(RenderPipelines.GUI_TEXTURED, Identifier.withDefaultNamespace("textures/item/" + name + ".png"),
+            Compat.blit(g, Identifier.withDefaultNamespace("textures/item/" + name + ".png"),
                     0, 0, 0f, 0f, 16, 16, 16, 16);
             g.pose().popMatrix();
         }
@@ -2488,7 +2483,7 @@ public class TryCore implements ClientModInitializer {
     /** Alle TPA-Knöpfe (Klick-Befehle, die mit /tp beginnen) einer Nachricht. */
     private static List<Action> actions(Component message) {
         List<Action> found = new ArrayList<>();
-        message.visit((style, part) -> {
+        Compat.visit(message, (style, part) -> {
             if (style.getClickEvent() instanceof ClickEvent.RunCommand run) {
                 String command = run.command().startsWith("/") ? run.command().substring(1) : run.command();
                 if (command.toLowerCase(Locale.ROOT).startsWith("tp") && !part.isBlank()
@@ -2497,7 +2492,7 @@ public class TryCore implements ClientModInitializer {
                 }
             }
             return Optional.empty();
-        }, Style.EMPTY);
+        });
         return found;
     }
 
@@ -2785,9 +2780,9 @@ public class TryCore implements ClientModInitializer {
         g.pose().translate(cx, cy);
         g.pose().scale(scale, scale);
         int opacity = (int) (255 * Math.min(1, alpha));
-        g.blit(RenderPipelines.GUI_TEXTURED, introTexture(name + "_c"), -w / 2, -h / 2, 0f, 0f, w, h, w, h,
+        Compat.blit(g, introTexture(name + "_c"), -w / 2, -h / 2, 0f, 0f, w, h, w, h,
                 withAlpha(Extras.accent() & 0xFFFFFF, opacity));
-        g.blit(RenderPipelines.GUI_TEXTURED, introTexture(name + "_w"), -w / 2, -h / 2, 0f, 0f, w, h, w, h,
+        Compat.blit(g, introTexture(name + "_w"), -w / 2, -h / 2, 0f, 0f, w, h, w, h,
                 withAlpha(0xFFFFFF, opacity));
         g.pose().popMatrix();
     }
@@ -2850,10 +2845,10 @@ public class TryCore implements ClientModInitializer {
                     int x = start + i * step;
                     if (x < 0 || x + step > w) continue;
                     float strength = 1 - Math.abs(i - slices / 2) / (slices / 2f + 1);
-                    g.blit(RenderPipelines.GUI_TEXTURED, introTexture("shine_c"), -w / 2 + x, -h / 2 + y0,
+                    Compat.blit(g, introTexture("shine_c"), -w / 2 + x, -h / 2 + y0,
                             x, y0, step, y1 - y0, w, h,
                             withAlpha(Extras.accent() & 0xFFFFFF, (int) (150 * strength * out)));
-                    g.blit(RenderPipelines.GUI_TEXTURED, introTexture("shine_w"), -w / 2 + x, -h / 2 + y0,
+                    Compat.blit(g, introTexture("shine_w"), -w / 2 + x, -h / 2 + y0,
                             x, y0, step, y1 - y0, w, h, withAlpha(0xFFFFFF, (int) (150 * strength * out)));
                 }
             }
