@@ -50,7 +50,6 @@ import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.lang.reflect.Field;
 import java.util.concurrent.ThreadLocalRandom;
-import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.gizmos.GizmoStyle;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.sounds.SoundEvents;
@@ -432,7 +431,6 @@ public class TryCore implements ClientModInitializer {
             }
             if (popped != null && popped != client.player && settings.ringMode == 2) addRing(popped.position());
             if (popped == null || (popped == client.player && !settings.popSelf)) continue;
-            if (settings.popParticles) spawnParticles(client, popped.position());
             if (settings.popChams) spawnChams(client, popped.position(), popped.yBodyRot);
         }
     }
@@ -503,16 +501,17 @@ public class TryCore implements ClientModInitializer {
         return settings != null && settings.highTotems && player != null && player.getId() != entityId;
     }
 
-    private static void spawnParticles(Minecraft client, Vec3 pos) {
+    public static final int KEEP = -1, HIDE = -2;
+
+    /**
+     * Für das Mixin: Farbe für ein normales Totem-Partikel. KEEP = so lassen, HIDE = weglassen
+     * (Regler "Menge"). Gilt für jeden Pop, auch den eigenen.
+     */
+    public static int totemColor() {
+        if (settings == null || !settings.popParticles || !settings.popOwnColors) return KEEP;
         ThreadLocalRandom random = ThreadLocalRandom.current();
-        for (int i = 0; i < settings.popAmount * 2; i++) {
-            int color = settings.popOwnColors
-                    ? (i % 2 == 0 ? settings.popColor1 : settings.popColor2) & 0xFFFFFF
-                    : (i % 2 == 0 ? 0x6FCB2D : 0xE8D23A);
-            client.level.addParticle(new DustParticleOptions(color, 1.2f),
-                    pos.x + random.nextDouble(-0.8, 0.8), pos.y + random.nextDouble(0, 2.2),
-                    pos.z + random.nextDouble(-0.8, 0.8), 0, 0.1, 0);
-        }
+        if (random.nextInt(100) >= settings.popAmount) return HIDE;
+        return (random.nextBoolean() ? settings.popColor1 : settings.popColor2) & 0xFFFFFF;
     }
 
     /** Stehende Kasten-Figur an der Stelle des Pops. Sie ist hinter Wänden nicht zu sehen. */
@@ -3146,7 +3145,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.36.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.36.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3207,7 +3206,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.36.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.36.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {

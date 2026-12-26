@@ -3,7 +3,8 @@
   "package": "net.trycore.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "HumanoidModelMixin"
+    "HumanoidModelMixin",
+    "TotemParticleMixin"
   ],
   "injectors": {
     "defaultRequire": 0
