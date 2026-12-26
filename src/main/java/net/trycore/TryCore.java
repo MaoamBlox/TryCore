@@ -141,6 +141,7 @@ public class TryCore implements ClientModInitializer {
         PURPLE = Extras.accent();
         ClientTickEvents.END_CLIENT_TICK.register(Extras::tick);
         ClientTickEvents.END_CLIENT_TICK.register(Away::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(Sold::tick);
         ClientSendMessageEvents.ALLOW_COMMAND.register(Away::allowCommand);
         ClientTickEvents.END_CLIENT_TICK.register(client -> PURPLE = Extras.accent());
         HudElementRegistry.replaceElement(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CROSSHAIR,
@@ -1520,6 +1521,7 @@ public class TryCore implements ClientModInitializer {
         String salesDay = "";
         double salesMoney = 0;
         long salesItems = 0;
+        Map<String, double[]> salesList = new HashMap<>();
         double salesX = -1;
         double salesY = -1;
         String notes = "";
@@ -1834,6 +1836,7 @@ public class TryCore implements ClientModInitializer {
             if (btn(g, t("Auf 0", "Reset"), t("Zahlen von heute löschen", "Clear today's numbers"))) {
                 settings.salesMoney = 0;
                 settings.salesItems = 0;
+                settings.salesList.clear();
                 settings.save();
             }
             end(g);
@@ -3384,7 +3387,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.31.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.32.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3445,7 +3448,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.31.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.32.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {

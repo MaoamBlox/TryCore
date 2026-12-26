@@ -90,6 +90,7 @@ final class Extras {
         if (unit.equals("m")) money *= 1_000_000;
         TryCore.settings.salesMoney += money;
         TryCore.settings.salesItems += (long) number(m.group(1));
+        Sold.sale((long) number(m.group(1)), money);
         TryCore.settings.save();
     }
 
@@ -261,6 +262,7 @@ final class Extras {
         TryCore.settings.salesDay = today;
         TryCore.settings.salesMoney = 0;
         TryCore.settings.salesItems = 0;
+        TryCore.settings.salesList.clear();
     }
 
     private static void nameAlarm(String plain) {
@@ -308,10 +310,19 @@ final class Extras {
         Font font = client.font;
         newDay();
         String head = t("Heute verkauft", "Sold today");
-        String money = "$" + String.format(TryCore.locale(), "%,.0f", TryCore.settings.salesMoney);
-        String items = String.format(TryCore.locale(), "%,d Items", TryCore.settings.salesItems);
-        int w = Math.max(font.width(head), Math.max(font.width(money), font.width(items))) + 12;
-        int h = 36;
+        // Jede Sorte einzeln, die mit dem meisten Geld oben
+        var sorted = new ArrayList<>(TryCore.settings.salesList.entrySet());
+        sorted.sort((x, y) -> Double.compare(y.getValue()[1], x.getValue()[1]));
+        List<String> names = new ArrayList<>(), values = new ArrayList<>();
+        for (var entry : sorted.subList(0, Math.min(8, sorted.size()))) {
+            names.add(String.format(TryCore.locale(), "%,.0fx ", entry.getValue()[0]) + entry.getKey());
+            values.add("$" + String.format(TryCore.locale(), "%,.0f", entry.getValue()[1]));
+        }
+        String more = sorted.size() > 8 ? "+ " + (sorted.size() - 8) + t(" weitere", " more")
+                : sorted.isEmpty() ? t("Noch nichts", "Nothing yet") : "";
+        int w = Math.max(font.width(head), font.width(more)) + 12;
+        for (int i = 0; i < names.size(); i++) w = Math.max(w, font.width(names.get(i)) + font.width(values.get(i)) + 22);
+        int h = 14 + names.size() * 11 + (more.isEmpty() ? 0 : 11);
         int screenW = client.getWindow().getGuiScaledWidth();
         int screenH = client.getWindow().getGuiScaledHeight();
         float x = TryCore.settings.salesX < 0 ? 3 : (float) (TryCore.settings.salesX * screenW);
@@ -327,8 +338,11 @@ final class Extras {
         g.fill(0, 0, w, h, 0x90000000);
         g.fill(0, 0, 2, h, accent());
         g.text(font, head, 7, 3, accent());
-        g.text(font, money, 7, 14, 0xFFFFC233);
-        g.text(font, items, 7, 25, 0xFFB8B8C4);
+        for (int i = 0; i < names.size(); i++) {
+            g.text(font, names.get(i), 7, 14 + i * 11, 0xFFFFFFFF);
+            g.text(font, values.get(i), w - 5 - font.width(values.get(i)), 14 + i * 11, 0xFFFFC233);
+        }
+        if (!more.isEmpty()) g.text(font, more, 7, 14 + names.size() * 11, 0xFFB8B8C4);
         g.pose().popMatrix();
     }
 
@@ -704,7 +718,7 @@ final class Extras {
     /** Notizen, Schnellbefehle und Verkaufszahlen bleiben privat und werden nie übernommen. */
     private static final List<String> PRIVATE_KEYS =
             List.of("notes", "commands", "salesDay", "salesMoney", "salesItems", "stats", "ignored",
-                    "orders");
+                    "orders", "salesList");
 
     static void exportSettings() {
         JsonObject json = new Gson().toJsonTree(TryCore.settings).getAsJsonObject();
