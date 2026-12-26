@@ -1,6 +1,5 @@
 package net.trycore;
 
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -11,13 +10,11 @@ import java.util.Optional;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
-import org.lwjgl.glfw.GLFW;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.component.DataComponents;
 import com.google.gson.Gson;
@@ -90,12 +87,12 @@ public class TryCore implements ClientModInitializer {
                 Identifier.fromNamespaceAndPath("trycore", "trycore"));
 
         KeyMapping open = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("key.trycore.messages", InputConstants.KEY_G, category));
+                new KeyMapping("key.trycore.messages", Keys.code("KEY_G"), category));
 
         settings = Settings.load();
         // 162 ist auf deutschen Tastaturen die Taste < neben Y
         menuKey = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("key.trycore.settings", 162, category));
+                new KeyMapping("key.trycore.settings", Keys.ANGLE, category));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (menuKey.consumeClick()) {
@@ -144,18 +141,15 @@ public class TryCore implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(Sold::tick);
         ClientSendMessageEvents.ALLOW_COMMAND.register(Away::allowCommand);
         ClientTickEvents.END_CLIENT_TICK.register(client -> PURPLE = Extras.accent());
-        HudElementRegistry.replaceElement(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CROSSHAIR,
-                original -> (graphics, delta) -> {
-                    Minecraft client = Minecraft.getInstance();
-                    if (!settings.crosshair || !client.options.getCameraType().isFirstPerson()) {
-                        original.extractRenderState(graphics, delta);
-                        return;
-                    }
-                    // Größe in echten Bildschirmpixeln, unabhängig von der GUI-Skalierung
-                    Extras.crosshair(graphics, client.getWindow().getGuiScaledWidth() / 2f,
-                            client.getWindow().getGuiScaledHeight() / 2f,
-                            settings.crossSize / (float) client.getWindow().getGuiScale());
-                });
+        Compat.crosshair(graphics -> {
+            Minecraft client = Minecraft.getInstance();
+            if (!settings.crosshair || !client.options.getCameraType().isFirstPerson()) return false;
+            // Größe in echten Bildschirmpixeln, unabhängig von der GUI-Skalierung
+            Extras.crosshair(graphics, client.getWindow().getGuiScaledWidth() / 2f,
+                    client.getWindow().getGuiScaledHeight() / 2f,
+                    settings.crossSize / (float) client.getWindow().getGuiScale());
+            return true;
+        });
         ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) ->
                 overlay || !settings.chatTimes ? message
                         : Component.literal("§8[" + clockNow() + "] §r").append(message));
@@ -165,8 +159,8 @@ public class TryCore implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(TryCore::alarmTick);
         ClientTickEvents.END_CLIENT_TICK.register(TryCore::introTick);
-        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("trycore", "hud"),
-                (graphics, delta) -> {
+        Compat.hud(Identifier.fromNamespaceAndPath("trycore", "hud"),
+                graphics -> {
                     drawHud(graphics);
                     Extras.hud(graphics);
                     Away.hud(graphics);
@@ -190,10 +184,10 @@ public class TryCore implements ClientModInitializer {
             if (screen instanceof AbstractContainerScreen<?> inventory) guardInventory(inventory);
             if (screen instanceof ChatScreen) {
                 ScreenMouseEvents.allowMouseClick(screen).register((s, event) ->
-                        !(event.button() == 0 && clickPrivate(event.x(), event.y())));
+                        !(event.button() == Keys.LEFT && clickPrivate(event.x(), event.y())));
             }
-            ScreenEvents.beforeExtract(screen).register((s, graphics, mouseX, mouseY, tick) -> hovered = null);
-            ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, tick) -> {
+            Compat.beforeExtract(screen, () -> hovered = null);
+            Compat.afterExtract(screen, (s, graphics, mouseX, mouseY) -> {
                 // Vorschau im Pop-Menü
                 if (s instanceof PopScreen popScreen) {
                     popScreen.drawExtras(graphics, mouseX, mouseY);
@@ -266,9 +260,7 @@ public class TryCore implements ClientModInitializer {
         ItemStack hand = player.getMainHandItem();
         if (!needsDoubleDrop(hand)) return;
         while (client.options.keyDrop.consumeClick()) {
-            if (confirmDrop(player, hand) && player.drop(client.hasControlDown())) {
-                player.swing(InteractionHand.MAIN_HAND);
-            }
+            if (confirmDrop(player, hand)) Keys.drop(client, player);
             // Item kann nach dem Droppen weg oder ein anderes sein
             hand = player.getMainHandItem();
             if (!needsDoubleDrop(hand)) break;
@@ -370,12 +362,7 @@ public class TryCore implements ClientModInitializer {
     /** Ist die Taste gerade wirklich gedrückt? (geht auch im Inventar) */
     private static boolean held(KeyMapping mapping) {
         InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
-        if (key.getValue() < 0) return false;
-        long window = Minecraft.getInstance().getWindow().handle();
-        if (key.getType() == InputConstants.Type.MOUSE) {
-            return GLFW.glfwGetMouseButton(window, key.getValue()) == GLFW.GLFW_PRESS;
-        }
-        return GLFW.glfwGetKey(window, key.getValue()) == GLFW.GLFW_PRESS;
+        return Keys.down(key);
     }
 
     /** Das Feld ist in Minecraft geschützt, deshalb per Reflection. */
@@ -413,7 +400,7 @@ public class TryCore implements ClientModInitializer {
         // Ein Totem-Pop wird am Totem-Geräusch erkannt, das Minecraft an dem Spieler abspielt
         if (!soundListening) {
             soundListening = true;
-            client.getSoundManager().addListener((sound, events, range) -> {
+            Compat.onSound(client.getSoundManager(), sound -> {
                 if (sound.getIdentifier().equals(SoundEvents.TOTEM_USE.location())) {
                     pops.add(new Vec3(sound.getX(), sound.getY(), sound.getZ()));
                 }
@@ -587,25 +574,35 @@ public class TryCore implements ClientModInitializer {
             super(Component.literal(t("TryCore Pop-Effekte", "TryCore Pop Effects")));
         }
 
+        private static final int[] HEX_KEYS = java.util.stream.Stream.of(
+                "KEY_0", "KEY_1", "KEY_2", "KEY_3", "KEY_4",
+                "KEY_5", "KEY_6", "KEY_7", "KEY_8", "KEY_9",
+                "KEY_A", "KEY_B", "KEY_C", "KEY_D", "KEY_E",
+                "KEY_F", "KEY_NUMPAD0", "KEY_NUMPAD1", "KEY_NUMPAD2", "KEY_NUMPAD3",
+                "KEY_NUMPAD4", "KEY_NUMPAD5", "KEY_NUMPAD6", "KEY_NUMPAD7", "KEY_NUMPAD8",
+                "KEY_NUMPAD9")
+                .mapToInt(Keys::code).toArray();
+
         @Override
         public boolean keyPressed(KeyEvent event) {
             if (editing < 0) {
-                if (picking >= 0 && event.key() == 256) {          // Esc schließt nur die Farbauswahl
+                if (picking >= 0 && InputConstants.getKey(event).getValue() == Keys.ESCAPE) {          // Esc schließt nur die Farbauswahl
                     picking = -1;
                     return true;
                 }
                 return super.keyPressed(event);
             }
-            int key = event.key();
-            if (key == 256 || key == 257 || key == 335) {          // Esc oder Enter
+            int key = InputConstants.getKey(event).getValue();
+            if (key == Keys.ESCAPE || key == Keys.RETURN
+                    || key == Keys.NUMPAD_ENTER) {          // Esc oder Enter
                 editing = -1;
-            } else if (key == 259 && !typed.isEmpty()) {           // Löschen
+            } else if (key == Keys.BACKSPACE && !typed.isEmpty()) {           // Löschen
                 typed = typed.substring(0, typed.length() - 1);
             } else {
                 char c = 0;
-                if (key >= 48 && key <= 57) c = (char) key;
-                if (key >= 320 && key <= 329) c = (char) ('0' + key - 320);
-                if (key >= 65 && key <= 70) c = (char) key;
+                for (int i = 0; i < HEX_KEYS.length; i++) {
+                    if (key == HEX_KEYS[i]) c = "0123456789ABCDEF0123456789".charAt(i);
+                }
                 if (c != 0 && typed.length() < 6) typed += c;
                 if (typed.length() == 6) {
                     setColor(editing, Integer.parseInt(typed, 16));
@@ -657,8 +654,7 @@ public class TryCore implements ClientModInitializer {
             float ox = (width - PW * scale) / 2, oy = (height - PH * scale) / 2;
             mx = (mouseX - ox) / scale;
             my = (mouseY - oy) / scale;
-            down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            down = Keys.leftMouse();
             clicked = down && !wasDown;
             wasDown = down;
             if (!down && dragging != null) {
@@ -1448,8 +1444,7 @@ public class TryCore implements ClientModInitializer {
 
     /** Fenster im Menü mit gedrückter linker Maustaste verschieben. */
     private static void drag(Screen menu, int mouseX, int mouseY) {
-        boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+        boolean down = Keys.leftMouse();
         if (down && !mouseWasDown && mouseX >= panelX && mouseX < panelX + panelW
                 && mouseY >= panelY && mouseY < panelY + panelH) {
             dragging = true;
@@ -1656,8 +1651,7 @@ public class TryCore implements ClientModInitializer {
             float ox = (width - PW * scale) / 2, oy = (height - PH * scale) / 2;
             mx = (mouseX - ox) / scale;
             my = (mouseY - oy) / scale;
-            boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            boolean down = Keys.leftMouse();
             clicked = down && !wasDown;
             wasDown = down;
             tip = null;
@@ -1749,9 +1743,9 @@ public class TryCore implements ClientModInitializer {
             g.pose().pushMatrix();
             g.pose().translate(x, y);
             g.pose().scale(scale, scale);
-            g.blit(RenderPipelines.GUI_TEXTURED, introTexture("logo_c"), 0, 0, 0f, 0f, 160, 130, 160, 130,
+            Compat.blit(g, introTexture("logo_c"), 0, 0, 0f, 0f, 160, 130, 160, 130,
                     Extras.accent());
-            g.blit(RenderPipelines.GUI_TEXTURED, introTexture("logo_w"), 0, 0, 0f, 0f, 160, 130, 160, 130,
+            Compat.blit(g, introTexture("logo_w"), 0, 0, 0f, 0f, 160, 130, 160, 130,
                     0xFFFFFFFF);
             g.pose().popMatrix();
         }
@@ -2395,7 +2389,7 @@ public class TryCore implements ClientModInitializer {
             g.pose().pushMatrix();
             g.pose().translate((float) ((left / gui - menuX) / menuScale), (float) ((top / gui - menuY) / menuScale));
             g.pose().scale((float) (pixel / perUnit), (float) (pixel / perUnit));
-            g.blit(RenderPipelines.GUI_TEXTURED, Identifier.withDefaultNamespace("textures/item/" + name + ".png"),
+            Compat.blit(g, Identifier.withDefaultNamespace("textures/item/" + name + ".png"),
                     0, 0, 0f, 0f, 16, 16, 16, 16);
             g.pose().popMatrix();
         }
@@ -2488,7 +2482,7 @@ public class TryCore implements ClientModInitializer {
     /** Alle TPA-Knöpfe (Klick-Befehle, die mit /tp beginnen) einer Nachricht. */
     private static List<Action> actions(Component message) {
         List<Action> found = new ArrayList<>();
-        message.visit((style, part) -> {
+        Compat.visit(message, (style, part) -> {
             if (style.getClickEvent() instanceof ClickEvent.RunCommand run) {
                 String command = run.command().startsWith("/") ? run.command().substring(1) : run.command();
                 if (command.toLowerCase(Locale.ROOT).startsWith("tp") && !part.isBlank()
@@ -2497,7 +2491,7 @@ public class TryCore implements ClientModInitializer {
                 }
             }
             return Optional.empty();
-        }, Style.EMPTY);
+        });
         return found;
     }
 
@@ -2664,8 +2658,7 @@ public class TryCore implements ClientModInitializer {
 
         void draw(GuiGraphicsExtractor g, int mouseX, int mouseY) {
             drawPrivateChat(g, true);
-            boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            boolean down = Keys.leftMouse();
             if (down && !wasDown && mouseX >= chatBoxX && mouseX < chatBoxX + chatBoxW
                     && mouseY >= chatBoxY && mouseY < chatBoxY + chatBoxH) {
                 dragging = true;
@@ -2786,9 +2779,9 @@ public class TryCore implements ClientModInitializer {
         g.pose().translate(cx, cy);
         g.pose().scale(scale, scale);
         int opacity = (int) (255 * Math.min(1, alpha));
-        g.blit(RenderPipelines.GUI_TEXTURED, introTexture(name + "_c"), -w / 2, -h / 2, 0f, 0f, w, h, w, h,
+        Compat.blit(g, introTexture(name + "_c"), -w / 2, -h / 2, 0f, 0f, w, h, w, h,
                 withAlpha(Extras.accent() & 0xFFFFFF, opacity));
-        g.blit(RenderPipelines.GUI_TEXTURED, introTexture(name + "_w"), -w / 2, -h / 2, 0f, 0f, w, h, w, h,
+        Compat.blit(g, introTexture(name + "_w"), -w / 2, -h / 2, 0f, 0f, w, h, w, h,
                 withAlpha(0xFFFFFF, opacity));
         g.pose().popMatrix();
     }
@@ -2851,10 +2844,10 @@ public class TryCore implements ClientModInitializer {
                     int x = start + i * step;
                     if (x < 0 || x + step > w) continue;
                     float strength = 1 - Math.abs(i - slices / 2) / (slices / 2f + 1);
-                    g.blit(RenderPipelines.GUI_TEXTURED, introTexture("shine_c"), -w / 2 + x, -h / 2 + y0,
+                    Compat.blit(g, introTexture("shine_c"), -w / 2 + x, -h / 2 + y0,
                             x, y0, step, y1 - y0, w, h,
                             withAlpha(Extras.accent() & 0xFFFFFF, (int) (150 * strength * out)));
-                    g.blit(RenderPipelines.GUI_TEXTURED, introTexture("shine_w"), -w / 2 + x, -h / 2 + y0,
+                    Compat.blit(g, introTexture("shine_w"), -w / 2 + x, -h / 2 + y0,
                             x, y0, step, y1 - y0, w, h, withAlpha(0xFFFFFF, (int) (150 * strength * out)));
                 }
             }
@@ -3013,8 +3006,7 @@ public class TryCore implements ClientModInitializer {
             String size = t("Größe: ", "Size: ") + settings.effectSize + " %";
             g.text(Minecraft.getInstance().font, size, (width - Minecraft.getInstance().font.width(size)) / 2,
                     46, 0xFFFFFFFF);
-            boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            boolean down = Keys.leftMouse();
             if (down && !wasDown && mouseX >= effectBoxX && mouseX < effectBoxX + effectBoxW
                     && mouseY >= effectBoxY && mouseY < effectBoxY + effectBoxH) {
                 dragging = true;
@@ -3083,8 +3075,7 @@ public class TryCore implements ClientModInitializer {
         void draw(GuiGraphicsExtractor g, int mouseX, int mouseY) {
             drawTotems(g);
             PopScreen.box(g, totemX - 2, totemY - 2, TOTEM_W + 4, TOTEM_H + 4, 0, Extras.accent());
-            boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            boolean down = Keys.leftMouse();
             if (down && !wasDown && mouseX >= totemX - 2 && mouseX < totemX + TOTEM_W + 2
                     && mouseY >= totemY - 2 && mouseY < totemY + TOTEM_H + 2) {
                 dragging = true;
@@ -3387,7 +3378,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.32.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.33.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3448,7 +3439,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.32.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.33.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {

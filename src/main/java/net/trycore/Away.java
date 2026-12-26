@@ -10,7 +10,6 @@ import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -21,7 +20,6 @@ import java.time.Instant;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -55,7 +53,6 @@ final class Away {
     private static Report last;
     private static long lastInput = System.currentTimeMillis();
     private static long showUntil;
-    private static double mouseX, mouseY;
     private static int keys;
 
     private static boolean away() {
@@ -95,20 +92,8 @@ final class Away {
         if (client.player == null) return;
         // Eine Eingabe ist: Maus bewegt oder eine Taste gedrückt bzw. losgelassen
         if (!client.isWindowActive()) return;
-        long window = client.getWindow().handle();
-        double[] x = new double[1], y = new double[1];
-        GLFW.glfwGetCursorPos(window, x, y);
-        boolean[] down = new boolean[GLFW.GLFW_KEY_LAST + 8];
-        for (int key = GLFW.GLFW_KEY_SPACE; key <= GLFW.GLFW_KEY_LAST; key++) {
-            down[key] = GLFW.glfwGetKey(window, key) == GLFW.GLFW_PRESS;
-        }
-        for (int button = 0; button < 3; button++) {
-            down[GLFW.GLFW_KEY_LAST + 1 + button] = GLFW.glfwGetMouseButton(window, button) == GLFW.GLFW_PRESS;
-        }
-        int state = Arrays.hashCode(down);
-        boolean input = x[0] != mouseX || y[0] != mouseY || state != keys;
-        mouseX = x[0];
-        mouseY = y[0];
+        int state = Keys.activity();
+        boolean input = state != keys;
         keys = state;
         if (!input) return;
         if (away()) welcome(client.player);
@@ -231,7 +216,7 @@ final class Away {
 
     static final String VERSION = FabricLoader.getInstance().getModContainer("trycore")
             .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("0");
-    private static final Pattern JAR = Pattern.compile("^TryCore-(\\d+(?:\\.\\d+)*)\\.jar$");
+    private static final Pattern JAR = Pattern.compile("^TryCore-(\\d+(?:\\.\\d+)*)(?:-mc[\\d.-]+)?\\.jar$");
     static volatile String newest = "";
     private static boolean asked, told;
 

@@ -1,7 +1,10 @@
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.7'
 }
-version = '0.32.0'
+version = '0.33.0'
+// Eine Datei für 26.1.2 bis 26.3 (gebaut mit 26.2)
+def family = '26.1.2-26.3'
+base { archivesName = 'TryCore' }
 group = 'net.trycore'
 
 dependencies {
@@ -9,6 +12,7 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
 }
+tasks.named('jar') { archiveVersion = "${project.version}-mc${family}" }
 processResources {
     inputs.property 'version', version
     filesMatching('fabric.mod.json') { expand 'version': version }
@@ -16,4 +20,10 @@ processResources {
 tasks.withType(JavaCompile).configureEach {
     options.release = 25
     options.encoding = 'UTF-8'
+}
+
+// Für tools/LinkCheck.java
+tasks.register('printClasspath') {
+    def files = sourceSets.main.compileClasspath
+    doLast { println 'CP=' + files.asPath }
 }
