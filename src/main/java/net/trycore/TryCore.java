@@ -1159,16 +1159,16 @@ public class TryCore implements ClientModInitializer {
             }
         }
 
-        /** Der Ring kommt immer wieder aus der Figur, wird größer und verblasst. */
+        /** Der Ring kommt immer wieder aus der Mitte, wird größer und verblasst. */
         private void ringPreview(GuiGraphicsExtractor g, int x, int y, int w, int h, int style) {
             box(g, x - 1, y - 1, w + 2, h + 2, 0xFF17171F, PopScreen.PINK);
             long duration = (long) (settings.ringSeconds * 1000);
             long age = (System.currentTimeMillis() - opened) % (duration + 250);
-            double centerX = x + w / 2.0, centerY = y + h * 0.66;
+            double centerX = x + w / 2.0, centerY = y + h / 2.0;
             int color = settings.ringColors[style];
             if (age < duration) {
                 double progress = Math.max(0.05, age / (double) duration);
-                double radius = ringRadius(progress, w * 0.38);
+                double radius = ringRadius(progress, h * 0.37);
                 float fade = ringFade(progress);
                 // doppelt so fein zeichnen, damit dünne Linien nicht abreißen
                 g.pose().pushMatrix();
@@ -1179,13 +1179,12 @@ public class TryCore implements ClientModInitializer {
                     double[][] p = {{ax, ay}, {bx, by}, {cx, cy}, {dx, dy}};
                     for (double[] point : p) {
                         point[0] = (centerX + point[0] * radius) * 2;
-                        point[1] = (centerY + point[1] * radius * 0.6) * 2;
+                        point[1] = (centerY + point[1] * radius) * 2;
                     }
                     polygon(g, p, withAlpha(Extras.mix(0xFF000000 | color, 0xFFFFFFFF, white), a));
                 });
                 g.pose().popMatrix();
             }
-            figure(g, centerX, (int) centerY + 6, 58, 1);
         }
     }
 
@@ -1652,24 +1651,58 @@ public class TryCore implements ClientModInitializer {
             try {
                 if (Files.exists(file())) {
                     Settings saved = new Gson().fromJson(Files.readString(file()), Settings.class);
-                    if (saved != null) return saved;
+                    if (saved != null) {
+                        saved.base = new Gson().toJsonTree(saved).getAsJsonObject();
+                        return saved;
+                    }
                 }
             } catch (IOException | RuntimeException e) {
                 System.err.println("[TryCore] Einstellungen nicht gelesen: " + e.getMessage());
             }
-            return new Settings();
+            Settings fresh = new Settings();
+            fresh.base = new Gson().toJsonTree(fresh).getAsJsonObject();
+            return fresh;
         }
+
+        // Stand beim letzten Laden oder Speichern dieses Spiels
+        private transient com.google.gson.JsonObject base;
 
         void save() {
             try {
                 // Erst daneben schreiben: ein Absturz macht so nie die Datei kaputt
-                Path temp = file().resolveSibling("trycore-settings.json.neu");
-                Files.writeString(temp, new Gson().toJson(this));
+                Path temp = file().resolveSibling("trycore-settings.json." + ProcessHandle.current().pid() + ".neu");
+                var mine = new Gson().toJsonTree(this).getAsJsonObject();
+                Files.writeString(temp, new Gson().toJson(merge(base, mine, onDisk())));
+                base = mine;
                 Files.move(temp, file(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                 Backup.save(file(), Backup.FOLDER);
             } catch (IOException e) {
                 System.err.println("[TryCore] Einstellungen nicht gespeichert: " + e.getMessage());
             }
+        }
+
+        private static com.google.gson.JsonObject onDisk() {
+            try {
+                return com.google.gson.JsonParser.parseString(Files.readString(file())).getAsJsonObject();
+            } catch (IOException | RuntimeException e) {
+                return null;
+            }
+        }
+
+        /**
+         * Mehrere Spiele (z. B. AFK-Accounts) teilen sich die Datei. Darum schreibt jedes nur, was es selbst
+         * geändert hat; alles andere bleibt so, wie es in der Datei steht.
+         */
+        private static com.google.gson.JsonObject merge(com.google.gson.JsonObject base,
+                                                        com.google.gson.JsonObject mine,
+                                                        com.google.gson.JsonObject disk) {
+            if (base == null || disk == null) return mine;
+            var out = mine.deepCopy();
+            for (var entry : mine.entrySet()) {
+                String key = entry.getKey();
+                if (entry.getValue().equals(base.get(key)) && disk.has(key)) out.add(key, disk.get(key));
+            }
+            return out;
         }
     }
 
@@ -3392,7 +3425,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.38.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.38.2 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3453,7 +3486,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.38.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.38.2 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
