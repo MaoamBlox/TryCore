@@ -1609,11 +1609,6 @@ public class TryCore implements ClientModInitializer {
     }
 
     /** Das Menü auf der Taste <. */
-    /** Zeichnet ein Symbol mit der Mitte bei x, y. */
-    private interface Icon {
-        void draw(GuiGraphicsExtractor g, int x, int y);
-    }
-
     private static int settingsTab = 0;
 
     /** Das Menü: links die Kategorien, rechts je Zeile eine Einstellung. */
@@ -1621,7 +1616,7 @@ public class TryCore implements ClientModInitializer {
         private static final int PW = 376, PH = 350;
         private static final int TEXT = 0xFFF0ECF6;
         private static final int MX = 56, MW = 314;                 // rechte Spalte
-        private static int ACCENT, BACK, SIDE, ROW, EDGE, DIM, OFF, BUTTON, ICON;
+        private static int ACCENT, BACK, SIDE, ROW, EDGE, DIM, OFF, BUTTON;
 
         private boolean wasDown = true;   // der Klick, der das Menü geöffnet hat, zählt nicht
         private boolean clicked;
@@ -1669,6 +1664,9 @@ public class TryCore implements ClientModInitializer {
             g.pose().pushMatrix();
             g.pose().translate(ox, oy);
             g.pose().scale(scale, scale);
+            menuScale = scale;
+            menuX = ox;
+            menuY = oy;
             frame(g);
             switch (settingsTab) {
                 case 1 -> trade(g);
@@ -1699,7 +1697,8 @@ public class TryCore implements ClientModInitializer {
             g.fill(50, 1, 51, PH - 1, EDGE);
 
             logo(g, 5, 5, 0.26f);
-            Icon[] icons = {TAG, DOLLAR, SHIELD, BUBBLE, GEAR, BOLT, BARS, CRATE, HOUSE};
+            String[] icons = {"name_tag", "emerald", "diamond_sword", "writable_book", "comparator", "nether_star",
+                    "filled_map", "bundle", "oak_door"};
             String[] tabs = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General"),
                     "Extras", t("Statistik", "Statistics"), "Orders", t("Willkommen zurück", "Welcome back")};
             for (int i = 0; i < tabs.length; i++) {
@@ -1711,8 +1710,7 @@ public class TryCore implements ClientModInitializer {
                 } else if (hover) {
                     round(g, 9, y, 32, 30, ROW);
                 }
-                ICON = active ? 0xFFFFFFFF : hover ? ACCENT : DIM;
-                icons[i].draw(g, 25, y + 15);
+                icon(g, icons[i], 25, y + 15);
                 if (hover) tip = new String[]{tabs[i]};
                 if (hover && clicked) {
                     settingsTab = i;
@@ -1759,34 +1757,34 @@ public class TryCore implements ClientModInitializer {
         // ---------- Kategorie Preise ----------
 
         private void prices(GuiGraphicsExtractor g) {
-            row(g, 0, BARS, t("Preisfenster", "Price window"), t("Neben dem Inventar", "Next to inventory"),
+            row(g, 0, "oak_sign", t("Preisfenster", "Price window"), t("Neben dem Inventar", "Next to inventory"),
                     t("Sell-Preis, Verkäufe und Preisverlauf.", "Sell price, sales and history."));
             if (sw(g, settings.enabled)) {
                 settings.enabled = !settings.enabled;
                 settings.save();
             }
             end(g);
-            row(g, 1, DOLLAR, t("Verkauft 24 h", "Sold 24 h"), t("Zeile im Preisfenster", "Line in price window"),
+            row(g, 1, "gold_ingot", t("Verkauft 24 h", "Sold 24 h"), t("Zeile im Preisfenster", "Line in price window"),
                     t("Wie oft das Item verkauft wurde.", "How often the item was sold."));
             if (sw(g, settings.sold24)) {
                 settings.sold24 = !settings.sold24;
                 settings.save();
             }
             end(g);
-            row(g, 2, CLOCK, t("Letzte Preise", "Recent prices"), t("Mit Datum anzeigen", "Show with date"),
+            row(g, 2, "clock_00", t("Letzte Preise", "Recent prices"), t("Mit Datum anzeigen", "Show with date"),
                     t("Die drei letzten Preise mit Datum.", "The last three prices with date."));
             if (sw(g, settings.history)) {
                 settings.history = !settings.history;
                 settings.save();
             }
             end(g);
-            row(g, 3, FRAME, t("Größe", "Size"), settings.size + " %",
+            row(g, 3, "painting", t("Größe", "Size"), settings.size + " %",
                     t("Größe des Preisfensters.", "Size of the price window."));
             if (btn(g, "100 %", null)) size(100);
             if (btn(g, " + ", null)) size(settings.size + 10);
             if (btn(g, " - ", null)) size(settings.size - 10);
             end(g);
-            row(g, 4, MOVE, t("Position", "Position"), t("Fenster ziehen", "Drag window"),
+            row(g, 4, "compass_00", t("Position", "Position"), t("Fenster ziehen", "Drag window"),
                     t("Wohin das Preisfenster soll.", "Where the price window goes."));
             if (btn(g, t("Links", "Left"), t("Wieder nach links setzen", "Back to the left"))) {
                 settings.posX = -1;
@@ -1805,14 +1803,14 @@ public class TryCore implements ClientModInitializer {
         // ---------- Kategorie Handel ----------
 
         private void trade(GuiGraphicsExtractor g) {
-            row(g, 0, DOLLAR, t("Inventarwert", "Inventory value"), t("Inventar und Kisten", "Inventory and chests"),
+            row(g, 0, "emerald", t("Inventarwert", "Inventory value"), t("Inventar und Kisten", "Inventory and chests"),
                     t("Zeigt, was alles beim Sell wert ist.", "Shows what everything is worth."));
             if (sw(g, settings.inventoryValue)) {
                 settings.inventoryValue = !settings.inventoryValue;
                 settings.save();
             }
             end(g);
-            row(g, 1, GOLD_BELL, t("Preisalarm", "Price alert"), t("Bei deinem Wunschpreis", "At your target price"),
+            row(g, 1, "bell", t("Preisalarm", "Price alert"), t("Bei deinem Wunschpreis", "At your target price"),
                     t("Meldet sich, wenn der Sell-Preis", "Tells you when the sell price"),
                     t("dein Ziel erreicht.", "reaches your target."));
             if (sw(g, settings.alarmsOn)) {
@@ -1823,7 +1821,7 @@ public class TryCore implements ClientModInitializer {
                 later(() -> openScreen(new AlarmScreen()));
             }
             end(g);
-            row(g, 2, TAG, t("Verkaufs-Tracker", "Sales tracker"), t("Heute mit /sell", "Today with /sell"),
+            row(g, 2, "name_tag", t("Verkaufs-Tracker", "Sales tracker"), t("Heute mit /sell", "Today with /sell"),
                     t("Zeigt, was du heute mit", "Shows what you earned"),
                     t("/sell verdient hast.", "with /sell today."));
             if (sw(g, settings.salesTracker)) {
@@ -1839,7 +1837,7 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 3, WARNING, t("Zahl-Bestätigung", "Pay confirm"), t("Bei großen /pay", "For big /pay"),
+            row(g, 3, "diamond", t("Zahl-Bestätigung", "Pay confirm"), t("Bei großen /pay", "For big /pay"),
                     t("Ab diesem Betrag musst du /pay", "From this amount on you have"),
                     t("zweimal abschicken.", "to send /pay twice."));
             if (sw(g, settings.payConfirm)) {
@@ -1864,7 +1862,7 @@ public class TryCore implements ClientModInitializer {
         // ---------- Kategorie PvP ----------
 
         private void pvp(GuiGraphicsExtractor g) {
-            row(g, 0, totem(LOCK), t("Totem-Sperre", "Totem lock"), t("3 Sekunden in der Off-Hand", "3 s in off hand"),
+            row(g, 0, "totem_of_undying", t("Totem-Sperre", "Totem lock"), t("3 Sekunden in der Off-Hand", "3 s in off hand"),
                     t("Ein Totem in der Off-Hand kann man erst", "A totem in your off hand can only be"),
                     t("nach 3 Sekunden wieder herausnehmen.", "taken out again after 3 seconds."));
             if (sw(g, settings.totemLock)) {
@@ -1872,7 +1870,7 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 1, totem(COUNT), t("Totem-Zähler", "Totem count"), t("Wie viele du hast", "How many you have"),
+            row(g, 1, "totem_of_undying", t("Totem-Zähler", "Totem count"), t("Wie viele du hast", "How many you have"),
                     t("Zeigt, wie viele Totems du noch hast.", "Shows how many totems you have left."));
             if (sw(g, settings.totemCounter)) {
                 settings.totemCounter = !settings.totemCounter;
@@ -1880,7 +1878,7 @@ public class TryCore implements ClientModInitializer {
             }
             if (btn(g, t("Ziehen", "Drag"), null)) later(() -> openScreen(new TotemMoveScreen()));
             end(g);
-            row(g, 2, CHESTPLATE, t("Rüstungs-Warnung", "Armor warning"), t("Fast kaputte Rüstung", "Almost broken"),
+            row(g, 2, "diamond_chestplate", t("Rüstungs-Warnung", "Armor warning"), t("Fast kaputte Rüstung", "Almost broken"),
                     t("Kleines Symbol am linken Rand.", "Small icon at the left edge."));
             if (sw(g, settings.armorWarn)) {
                 settings.armorWarn = !settings.armorWarn;
@@ -1891,7 +1889,7 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 3, WARNING, t("Werkzeug-Warnung", "Tool warning"), t("Fast kaputte Werkzeuge", "Almost broken"),
+            row(g, 3, "iron_pickaxe", t("Werkzeug-Warnung", "Tool warning"), t("Fast kaputte Werkzeuge", "Almost broken"),
                     t("Hotbar und Off-Hand. Warnt ab dem", "Hotbar and off hand. Same limit"),
                     t("gleichen Wert wie bei der Rüstung.", "as the armor warning."));
             if (sw(g, settings.toolWarn)) {
@@ -1899,16 +1897,16 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 4, totem(SPARK), t("Pop-Effekte", "Pop effects"), t("Farben beim Totem-Pop", "Totem pop colours"),
+            row(g, 4, "firework_star", t("Pop-Effekte", "Pop effects"), t("Farben beim Totem-Pop", "Totem pop colours"),
                     t("Farben für Partikel und Figur.", "Colours for particles and figure."));
             if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new PopScreen()));
             end(g);
-            row(g, 5, RING, t("Kreis & Totems", "Ring & totems"), t("Ring und Haltung", "Ring and pose"),
+            row(g, 5, "ender_eye", t("Kreis & Totems", "Ring & totems"), t("Ring und Haltung", "Ring and pose"),
                     t("Kreis bei Tod oder Totem-Pop,", "Ring on death or totem pop,"),
                     t("Totems beim Gegner hochhalten.", "raised totems on enemies."));
             if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new RingScreen()));
             end(g);
-            row(g, 6, HOURGLASS, t("Effekt-Timer", "Effect timer"), t("Restzeit der Effekte", "Time left"),
+            row(g, 6, "experience_bottle", t("Effekt-Timer", "Effect timer"), t("Restzeit der Effekte", "Time left"),
                     t("Zeigt, wie lange Effekte noch laufen.", "Shows how long effects last."));
             if (sw(g, settings.effectTimer)) {
                 settings.effectTimer = !settings.effectTimer;
@@ -1918,7 +1916,7 @@ public class TryCore implements ClientModInitializer {
                 later(() -> openScreen(new EffectMoveScreen()));
             }
             end(g);
-            row(g, 7, SHIELD, t("Drop-Schutz", "Drop guard"), t("2x drücken zum Droppen", "Press twice to drop"),
+            row(g, 7, "hopper", t("Drop-Schutz", "Drop guard"), t("2x drücken zum Droppen", "Press twice to drop"),
                     t("Gewählte Items muss man 2x droppen.", "Picked items need two presses."));
             if (sw(g, settings.dropGuardOn)) {
                 settings.dropGuardOn = !settings.dropGuardOn;
@@ -1931,7 +1929,7 @@ public class TryCore implements ClientModInitializer {
         // ---------- Kategorie Chat ----------
 
         private void chat(GuiGraphicsExtractor g) {
-            row(g, 0, BUBBLE, t("Privater Chat", "Private chat"), t("MSG und TPA rechts extra", "MSG and TPA apart"),
+            row(g, 0, "writable_book", t("Privater Chat", "Private chat"), t("MSG und TPA rechts extra", "MSG and TPA apart"),
                     t("Sie verschwinden aus dem normalen Chat.", "They leave the normal chat."),
                     t("TPA-Knöpfe: Chat öffnen und anklicken.", "TPA buttons: open chat and click."));
             if (sw(g, settings.chatSplit)) {
@@ -1939,7 +1937,7 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 1, MOVE, t("Größe & Ort", "Size & place"), settings.chatSize + " %",
+            row(g, 1, "compass_00", t("Größe & Ort", "Size & place"), settings.chatSize + " %",
                     t("Größe und Platz vom extra Chat.", "Size and place of the private chat."));
             if (btn(g, "Reset", null)) {
                 settings.chatSize = 100;
@@ -1957,7 +1955,7 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 2, CLOCK, t("Zeitstempel", "Timestamps"), t("Uhrzeit anzeigen", "Show the time"),
+            row(g, 2, "clock_00", t("Zeitstempel", "Timestamps"), t("Uhrzeit anzeigen", "Show the time"),
                     t("Zeigt z. B. [19:48] vor Nachrichten.", "Shows e.g. [19:48] before messages."));
             if (sw(g, settings.chatTimes)) {
                 settings.chatTimes = !settings.chatTimes;
@@ -1965,7 +1963,7 @@ public class TryCore implements ClientModInitializer {
             }
             end(g);
             Tone tone = TONES[toneIndex()];
-            row(g, 3, BELL, t("MSG-Ton", "MSG sound"),
+            row(g, 3, "bell", t("MSG-Ton", "MSG sound"),
                     (toneIndex() + 1) + "/" + TONES.length + " " + t(tone.de(), tone.en()),
                     t("Ton bei neuer MSG oder TPA.", "Sound on new MSG or TPA."));
             if (sw(g, settings.msgSound)) {
@@ -1981,7 +1979,7 @@ public class TryCore implements ClientModInitializer {
             LocalPlayer player = Minecraft.getInstance().player;
             if ((next || play) && player != null) playTone(player);
             end(g);
-            row(g, 4, BOLT, t("Schnell antworten", "Quick reply"), t("MSG anklicken", "Click a MSG"),
+            row(g, 4, "feather", t("Schnell antworten", "Quick reply"), t("MSG anklicken", "Click a MSG"),
                     t("Chat öffnen und MSG im extra", "Open chat and click a MSG"),
                     t("Chat anklicken.", "in the private chat."));
             if (sw(g, settings.quickReply)) {
@@ -1989,7 +1987,7 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 5, CROSS, t("Ignorier-Liste", "Ignore list"), t("Spieler ausblenden", "Hide players"),
+            row(g, 5, "barrier", t("Ignorier-Liste", "Ignore list"), t("Spieler ausblenden", "Hide players"),
                     t("Chat, MSGs und TPAs dieser", "Chat, MSGs and TPAs of these"),
                     t("Spieler siehst du nicht mehr.", "players are hidden."));
             if (btn(g, t("Bearbeiten", "Edit"), null)) later(() -> openScreen(new Extras.IgnoreScreen()));
@@ -1999,11 +1997,11 @@ public class TryCore implements ClientModInitializer {
         // ---------- Kategorie Allgemein ----------
 
         private void general(GuiGraphicsExtractor g) {
-            row(g, 0, ENVELOPE, t("Nachrichten", "Messages"), t("Fenster für MSGs", "Window for MSGs"),
+            row(g, 0, "paper", t("Nachrichten", "Messages"), t("Fenster für MSGs", "Window for MSGs"),
                     t("Geht auch mit der Nachrichten-Taste.", "Also works with the messages key."));
             if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new MessengerScreen()));
             end(g);
-            row(g, 1, RING, t("Deine Farbe", "Your colour"),
+            row(g, 1, "brush", t("Deine Farbe", "Your colour"),
                     String.format("#%06X", ACCENT & 0xFFFFFF),
                     t("Farbe für Menü, Fenster und", "Colour for menu, windows"),
                     t("die Animation beim Joinen.", "and the join animation."));
@@ -2011,7 +2009,7 @@ public class TryCore implements ClientModInitializer {
             cursor -= 20;
             if (btn(g, t("Ändern", "Change"), null)) later(() -> openScreen(new MenuColorScreen()));
             end(g);
-            row(g, 2, NEXT, t("Begrüßung", "Join animation"), t("Beim Joinen auf TryCity", "When joining TryCity"),
+            row(g, 2, "firework_rocket", t("Begrüßung", "Join animation"), t("Beim Joinen auf TryCity", "When joining TryCity"),
                     t("Die Animation mit dem Logo.", "The logo animation."));
             if (sw(g, settings.joinAnim)) {
                 settings.joinAnim = !settings.joinAnim;
@@ -2024,14 +2022,14 @@ public class TryCore implements ClientModInitializer {
                 });
             }
             end(g);
-            row(g, 3, EXPAND, t("Einstellungen teilen", "Share settings"),
+            row(g, 3, "map", t("Einstellungen teilen", "Share settings"),
                     Extras.status.isEmpty() ? t("Über Zwischenablage", "Via clipboard") : Extras.status,
                     t("Ohne Notizen und Schnellbefehle.", "Without notes and quick commands."),
                     t("Import: Text vorher mit Strg+C kopieren.", "Import: copy the text first."));
             if (btn(g, "Import", null)) Extras.importSettings();
             if (btn(g, "Export", null)) Extras.exportSettings();
             end(g);
-            row(g, 4, BELL, t("Update-Hinweis", "Update notice"),
+            row(g, 4, "nether_star", t("Update-Hinweis", "Update notice"),
                     Away.newest.isEmpty() ? "Version " + Away.VERSION
                             : t("Neu: ", "New: ") + Away.newest,
                     t("Sagt beim Joinen Bescheid, wenn es", "Tells you on join when there is"),
@@ -2046,7 +2044,7 @@ public class TryCore implements ClientModInitializer {
         // ---------- Kategorie Extras ----------
 
         private void extras(GuiGraphicsExtractor g) {
-            row(g, 0, BELL, t("Namens-Alarm", "Name alert"), t("Ton bei deinem Namen", "Sound on your name"),
+            row(g, 0, "bell", t("Namens-Alarm", "Name alert"), t("Ton bei deinem Namen", "Sound on your name"),
                     t("Ton, wenn jemand deinen Namen", "Sound when someone writes"),
                     t("in den Chat schreibt.", "your name in chat."));
             if (sw(g, settings.nameAlarm)) {
@@ -2057,20 +2055,20 @@ public class TryCore implements ClientModInitializer {
                 later(() -> openScreen(new Extras.WordsScreen()));
             }
             end(g);
-            row(g, 1, BUBBLE, t("Chat-Suche", "Chat search"), t("Alte Nachrichten", "Old messages"),
+            row(g, 1, "spyglass", t("Chat-Suche", "Chat search"), t("Alte Nachrichten", "Old messages"),
                     t("Sucht im Chat seit dem Start.", "Searches the chat since start."));
             if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new Extras.SearchScreen()));
             end(g);
-            row(g, 2, ENVELOPE, t("Notizblock", "Notepad"), t("12 Zeilen", "12 lines"),
+            row(g, 2, "book", t("Notizblock", "Notepad"), t("12 Zeilen", "12 lines"),
                     t("Wird automatisch gespeichert.", "Saved automatically."));
             if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new Extras.NotesScreen()));
             end(g);
-            row(g, 3, BOLT, t("Schnellbefehle", "Quick commands"), t("8 eigene Tasten", "8 own keys"),
+            row(g, 3, "redstone", t("Schnellbefehle", "Quick commands"), t("8 eigene Tasten", "8 own keys"),
                     t("Befehle auf Tasten legen,", "Put commands on keys,"),
                     t("z. B. /sell oder /home.", "e.g. /sell or /home."));
             if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new Extras.CommandScreen()));
             end(g);
-            row(g, 4, CROSS, t("Fadenkreuz", "Crosshair"), t("Selbst gemalt", "Painted by you"),
+            row(g, 4, "arrow", t("Fadenkreuz", "Crosshair"), t("Selbst gemalt", "Painted by you"),
                     t("Dein eigenes Fadenkreuz.", "Your own crosshair."));
             if (sw(g, settings.crosshair)) {
                 settings.crosshair = !settings.crosshair;
@@ -2078,7 +2076,7 @@ public class TryCore implements ClientModInitializer {
             }
             if (btn(g, t("Malen...", "Paint..."), null)) later(() -> openScreen(new LookScreen()));
             end(g);
-            row(g, 5, FRAME, t("Block-Umriss", "Block outline"), t("Rahmen um den Block", "Frame around block"),
+            row(g, 5, "item_frame", t("Block-Umriss", "Block outline"), t("Rahmen um den Block", "Frame around block"),
                     t("Farbiger Rahmen um den Block,", "Coloured frame around the block"),
                     t("den du ansiehst.", "you look at."));
             if (sw(g, settings.blockOutline)) {
@@ -2261,7 +2259,7 @@ public class TryCore implements ClientModInitializer {
         // ---------- Kategorie Willkommen zurück ----------
 
         private void comeback(GuiGraphicsExtractor g) {
-            row(g, 0, HOUSE, t("Bericht", "Report"), t("Nach dem AFK-Stehen", "After being AFK"),
+            row(g, 0, "oak_door", t("Bericht", "Report"), t("Nach dem AFK-Stehen", "After being AFK"),
                     t("Zeigt Geld, Nachrichten, TPAs,", "Shows money, messages, TPAs,"),
                     t("Orders und volles Inventar.", "orders and a full inventory."));
             if (sw(g, settings.welcome)) {
@@ -2269,7 +2267,7 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 1, CLOCK, t("AFK ab", "AFK after"), t("Ohne Maus und Tasten", "No mouse or keys"),
+            row(g, 1, "clock_00", t("AFK ab", "AFK after"), t("Ohne Maus und Tasten", "No mouse or keys"),
                     t("So lange ohne Eingabe gilt als weg.", "This long without input means away."));
             if (btn(g, settings.awayMinutes + " min", t("Klick zum Ändern", "Click to change"))) {
                 settings.awayMinutes = switch (settings.awayMinutes) {
@@ -2281,7 +2279,7 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 2, ENVELOPE, t("Letzter Bericht", "Last report"),
+            row(g, 2, "written_book", t("Letzter Bericht", "Last report"),
                     Away.hasReport() ? t("Mit allen Nachrichten", "With all messages")
                             : t("Noch keiner", "None yet"),
                     t("Alles nochmal in Ruhe lesen.", "Read everything again."));
@@ -2314,7 +2312,7 @@ public class TryCore implements ClientModInitializer {
         }
 
         /** Beginnt eine Zeile. Danach Schalter und Knöpfe von rechts nach links, dann end(). */
-        private void row(GuiGraphicsExtractor g, int i, Icon icon, String head, String sub, String... help) {
+        private void row(GuiGraphicsExtractor g, int i, String icon, String head, String sub, String... help) {
             rowY = 36 + i * 38;
             rowSub = sub;
             rowHelp = help;
@@ -2323,8 +2321,7 @@ public class TryCore implements ClientModInitializer {
             round(g, MX, rowY, MW, 34, hover ? BUTTON : EDGE);
             round(g, MX + 1, rowY + 1, MW - 2, 32, ROW);
             if (hover) tip = help;
-            ICON = ACCENT;
-            icon.draw(g, MX + 19, rowY + 17);
+            icon(g, icon, MX + 19, rowY + 17);
             g.text(font, head, MX + 38, rowY + 7, TEXT);
         }
 
@@ -2380,321 +2377,25 @@ public class TryCore implements ClientModInitializer {
 
         // ---------- Symbole ----------
 
-        /** Pixelbild: jedes # ist ein Kästchen von 2x2, das Bild sitzt mittig. */
-        private static Icon pix(int color, String... rows) {
-            return (g, cx, cy) -> {
-                int left = cx - rows[0].length(), top = cy - rows.length;
-                for (int y = 0; y < rows.length; y++) {
-                    for (int x = 0; x < rows[y].length(); x++) {
-                        if (rows[y].charAt(x) == '#') {
-                            g.fill(left + x * 2, top + y * 2, left + x * 2 + 2, top + y * 2 + 2,
-                                    color == 0 ? ICON : color);
-                        }
-                    }
-                }
-            };
+        private float menuScale = 1, menuX, menuY;   // Lage des Fensters, für pixelgenaue Bilder
+
+        /**
+         * Item-Bild aus Minecraft (bzw. dem Resource Pack). Jedes Bildpixel wird genau gleich viele
+         * Bildschirmpixel groß, damit bei keiner Fenstergröße etwas verzieht.
+         */
+        private void icon(GuiGraphicsExtractor g, String name, int cx, int cy) {
+            double gui = Minecraft.getInstance().getWindow().getGuiScale();
+            double perUnit = menuScale * gui;                       // Bildschirmpixel je Menü-Einheit
+            int pixel = Math.max(1, (int) Math.round(18 * perUnit / 16));
+            double left = Math.round((menuX + cx * menuScale) * gui - 8 * pixel);
+            double top = Math.round((menuY + cy * menuScale) * gui - 8 * pixel);
+            g.pose().pushMatrix();
+            g.pose().translate((float) ((left / gui - menuX) / menuScale), (float) ((top / gui - menuY) / menuScale));
+            g.pose().scale((float) (pixel / perUnit), (float) (pixel / perUnit));
+            g.blit(RenderPipelines.GUI_TEXTURED, Identifier.withDefaultNamespace("textures/item/" + name + ".png"),
+                    0, 0, 0f, 0f, 16, 16, 16, 16);
+            g.pose().popMatrix();
         }
-
-        private static final int LOCK = 0, COUNT = 1, SPARK = 2;
-
-        /** Totem mit kleinem Zusatz: Schloss, Zahl oder Funken. */
-        private static Icon totem(int extra) {
-            return (g, x, y) -> {
-                g.pose().pushMatrix();
-                g.pose().translate(x - 11, y - 12);
-                g.pose().scale(1.4f, 1.4f);
-                g.item(new ItemStack(Items.TOTEM_OF_UNDYING), 0, 0);
-                g.pose().popMatrix();
-                g.nextStratum();
-                Font font = Minecraft.getInstance().font;
-                if (extra == LOCK) {
-                    g.fill(x + 3, y + 1, x + 9, y + 4, 0xFFFFC233);
-                    g.fill(x + 2, y + 4, x + 11, y + 11, 0xFFFFC233);
-                    g.fill(x + 6, y + 6, x + 7, y + 9, 0xFF121016);
-                } else if (extra == COUNT) {
-                    g.text(font, "123", x - 4, y + 4, 0xFFFFFFFF);
-                } else {
-                    for (int[] dot : new int[][]{{-12, -8}, {10, -9}, {-13, 5}, {11, 6}, {0, -13}}) {
-                        g.fill(x + dot[0], y + dot[1], x + dot[0] + 2, y + dot[1] + 2, 0xFFFFC233);
-                    }
-                }
-            };
-        }
-
-        private static final Icon CRATE = pix(0,
-                "############",
-                "#....##....#",
-                "############",
-                "#....##....#",
-                "#..........#",
-                "#..........#",
-                "############");
-
-        private static final Icon HOUSE = pix(0,
-                ".....##.....",
-                "...######...",
-                ".##########.",
-                "############",
-                ".##......##.",
-                ".##..##..##.",
-                ".##..##..##.");
-
-        private static final Icon GEAR = pix(0,
-                "....##....",
-                ".##.##.##.",
-                ".########.",
-                "..##..##..",
-                "###....###",
-                "###....###",
-                "..##..##..",
-                ".########.",
-                ".##.##.##.",
-                "....##....");
-        private static final Icon ENVELOPE = pix(0,
-                "############",
-                "##........##",
-                "#.##....##.#",
-                "#...####...#",
-                "#....##....#",
-                "#..........#",
-                "#..........#",
-                "############");
-        private static final Icon BUBBLE = pix(0,
-                "############",
-                "############",
-                "############",
-                "############",
-                "############",
-                "############",
-                "############",
-                "..###.......",
-                "..##........",
-                "..#.........");
-        private static final Icon BELL = pix(0,
-                ".....##.....",
-                "...######...",
-                "..########..",
-                "..########..",
-                "..########..",
-                "..########..",
-                ".##########.",
-                "############",
-                ".....##.....",
-                "....####....");
-        private static final Icon GOLD_BELL = pix(0xFFFFC233,
-                ".....##.....",
-                "...######...",
-                "..########..",
-                "..########..",
-                "..########..",
-                "..########..",
-                ".##########.",
-                "############",
-                ".....##.....",
-                "....####....");
-        private static final Icon DOLLAR = pix(0,
-                "....##....",
-                "..######..",
-                ".##.##.##.",
-                ".##.##....",
-                "..#####...",
-                "...#####..",
-                "....##.##.",
-                ".##.##.##.",
-                "..######..",
-                "....##....");
-        private static final Icon TAG = pix(0,
-                "#######.....",
-                "########....",
-                "##..#####...",
-                "##..######..",
-                "###########.",
-                ".###########",
-                "..##########",
-                "...########.",
-                "....######..",
-                ".....####...",
-                "......##....");
-        private static final Icon SHIELD = pix(0,
-                "############",
-                "############",
-                "#####..#####",
-                "#####..#####",
-                "#####..#####",
-                "############",
-                ".####..####.",
-                "..########..",
-                "...######...",
-                "....####....",
-                ".....##.....");
-        private static final Icon BARS = pix(0,
-                "........###",
-                "........###",
-                "....###.###",
-                "....###.###",
-                "....###.###",
-                "###.###.###",
-                "###.###.###",
-                "###.###.###",
-                "###.###.###");
-        private static final Icon SHRINK = pix(0,
-                "##.......##",
-                ".##.....##.",
-                "..##.#.##..",
-                "...###.##..",
-                ".#####.###.",
-                "...........",
-                ".###.#####.",
-                "..##.###...",
-                "..##.#.##..",
-                ".##.....##.",
-                "##.......##");
-        private static final Icon EXPAND = pix(0,
-                "#####.#####",
-                "##.......##",
-                "#.#.....#.#",
-                "#..#...#..#",
-                "#...#.#...#",
-                "...........",
-                "#...#.#...#",
-                "#..#...#..#",
-                "#.#.....#.#",
-                "##.......##",
-                "#####.#####");
-        private static final Icon FRAME = pix(0,
-                "####...####",
-                "#.........#",
-                "#.........#",
-                "#...###...#",
-                "....#.#....",
-                "....###....",
-                "#.........#",
-                "#.........#",
-                "#.........#",
-                "####...####");
-        private static final Icon CLOCK = pix(0,
-                "...#####...",
-                ".##.....##.",
-                ".#...#...#.",
-                "#....#....#",
-                "#....#....#",
-                "#....####.#",
-                "#.........#",
-                "#.........#",
-                ".#.......#.",
-                ".##.....##.",
-                "...#####...");
-        private static final Icon REFRESH = pix(0,
-                "...#####.##",
-                ".###...####",
-                ".##......##",
-                "##.....####",
-                "##.........",
-                "##.......##",
-                "##.......##",
-                ".##.....##.",
-                ".###...###.",
-                "...#####...");
-        private static final Icon CROSS = pix(0,
-                ".....#.....",
-                "...#####...",
-                "..#..#..#..",
-                ".#...#...#.",
-                ".#.......#.",
-                "####.#.####",
-                ".#.......#.",
-                ".#...#...#.",
-                "..#..#..#..",
-                "...#####...",
-                ".....#.....");
-        private static final Icon MOVE = pix(0,
-                ".....#.....",
-                "....###....",
-                "...#####...",
-                ".....#.....",
-                ".#...#...#.",
-                "###########",
-                ".#...#...#.",
-                ".....#.....",
-                "...#####...",
-                "....###....",
-                ".....#.....");
-        private static final Icon CHESTPLATE = pix(0,
-                "###......###",
-                "#####..#####",
-                "############",
-                "############",
-                "###########.",
-                "..########..",
-                "..########..",
-                "..########..",
-                "..########..",
-                "..########..");
-        private static final Icon WARNING = pix(0xFFFF8A2A,
-                ".....##.....",
-                "....####....",
-                "....#..#....",
-                "...##..##...",
-                "...##..##...",
-                "..###..###..",
-                "..########..",
-                ".####..####.",
-                ".####..####.",
-                "############");
-        private static final Icon BOLT = pix(0,
-                ".....####",
-                "....####.",
-                "...####..",
-                "..####...",
-                ".########",
-                "....####.",
-                "...###...",
-                "..###....",
-                "..#......",
-                ".........");
-        private static final Icon NOTE = pix(0,
-                "....#######",
-                "....#######",
-                "....#.....#",
-                "....#.....#",
-                "....#.....#",
-                "....#.....#",
-                ".####..####",
-                "#####.#####",
-                ".###...###.");
-        private static final Icon NEXT = pix(0,
-                "##...##....",
-                "###..###...",
-                ".###..###..",
-                "..###..###.",
-                "...###..###",
-                "..###..###.",
-                ".###..###..",
-                "###..###...",
-                "##...##....");
-        private static final Icon HOURGLASS = pix(0xFFE8D2A8,
-                "###########",
-                ".#########.",
-                ".#.......#.",
-                ".##.....##.",
-                "..##...##..",
-                "...##.##...",
-                "....###....",
-                "...##.##...",
-                "..##.#.##..",
-                ".##.###.##.",
-                ".#########.",
-                "###########");
-        private static final Icon RING = pix(0,
-                "...#####...",
-                ".###...###.",
-                ".#..###..#.",
-                "#..#...#..#",
-                "#..#.#.#..#",
-                "#..#...#..#",
-                ".#..###..#.",
-                ".###...###.",
-                "...#####...");
     }
 
     // ---------- Privater Chat ----------
@@ -3683,7 +3384,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.30.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.31.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3744,7 +3445,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.30.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.31.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
