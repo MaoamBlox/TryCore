@@ -133,6 +133,7 @@ public class TryCore implements ClientModInitializer {
         });
         PURPLE = Extras.accent();
         ClientTickEvents.END_CLIENT_TICK.register(Extras::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> PURPLE = Extras.accent());
         HudElementRegistry.replaceElement(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CROSSHAIR,
                 original -> (graphics, delta) -> {
                     Minecraft client = Minecraft.getInstance();
@@ -549,8 +550,9 @@ public class TryCore implements ClientModInitializer {
     /** Eigenes Fenster für die Pop-Effekte, selbst gezeichnet. Alle Maße in 592 x 303. */
     private static class PopScreen extends Screen {
         private static final int PW = 592, PH = 303;
-        private static final int PANEL = 0xF5110D18, BOX = 0xFF1B1526, EDGE = 0xFF5A2A78,
-                PURPLE_DARK = 0xFF7A2FA8, PINK = 0xFFD455EA, GREEN_ON = 0xFF35C46A, TEXT = 0xFFD8D3E0;
+        private static int PANEL = 0xF5110D18, BOX = 0xFF1B1526, EDGE = 0xFF5A2A78,
+                PURPLE_DARK = 0xFF7A2FA8, PINK = 0xFFD455EA;
+        private static final int GREEN_ON = 0xFF35C46A, TEXT = 0xFFD8D3E0;
 
         private float angle = 30;
         private boolean turning = true;
@@ -607,6 +609,7 @@ public class TryCore implements ClientModInitializer {
             if (i == 4) return settings.ringColor;
             if (i == 5) return settings.outlineColor;
             if (i == 6) return settings.crossColor;
+            if (i == 7) return settings.accent;
             return i == 0 ? settings.popColor1 : i == 1 ? settings.popColor2
                     : i == 2 ? settings.popFill : settings.popOutline;
         }
@@ -615,6 +618,7 @@ public class TryCore implements ClientModInitializer {
             if (i == 4) settings.ringColor = value;
             else if (i == 5) settings.outlineColor = value;
             else if (i == 6) settings.crossColor = value;
+            else if (i == 7) settings.accent = value;
             else if (i == 0) settings.popColor1 = value;
             else if (i == 1) settings.popColor2 = value;
             else if (i == 2) settings.popFill = value;
@@ -632,6 +636,11 @@ public class TryCore implements ClientModInitializer {
         }
 
         void drawExtras(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+            PINK = Extras.accent();
+            PURPLE_DARK = Extras.mix(0xFF14121C, PINK, 0.65f);
+            EDGE = Extras.mix(0xFF14121C, PINK, 0.42f);
+            BOX = Extras.mix(0xFF12111A, PINK, 0.10f);
+            PANEL = Extras.mix(0xF50A0A10, PINK, 0.05f);
             // Gewählte Fenstergröße, aber nie größer als der Bildschirm
             float scale = Math.min(settings.menuSize / 100f, Math.min((width - 8f) / PW, (height - 8f) / PH));
             float ox = (width - PW * scale) / 2, oy = (height - PH * scale) / 2;
@@ -951,7 +960,7 @@ public class TryCore implements ClientModInitializer {
 
         /** Oben stehende Farben bekommen die Auswahl darunter, untere darüber. */
         private int pickerY() {
-            return picking == 4 ? 92 : picking == 5 ? 68 : picking == 6 ? 148 : picking < 2 ? 116 : 42;
+            return picking == 7 ? 58 : picking == 4 ? 92 : picking == 5 ? 68 : picking == 6 ? 148 : picking < 2 ? 116 : 42;
         }
 
         private void picker(GuiGraphicsExtractor g) {
@@ -1080,13 +1089,13 @@ public class TryCore implements ClientModInitializer {
         void content(GuiGraphicsExtractor g) {
             frame(g);
             big(g, t("KREIS", "RING"), 12, 7);
-            g.fill(8, 21, 332, 22, 0xFF5A2A78);
+            g.fill(8, 21, 332, 22, PopScreen.EDGE);
 
             g.text(font, t("Kreis anzeigen", "Show ring"), 12, 33, 0xFFD8D3E0);
             String[] modes = {t("Aus", "Off"), t("Bei Tod", "On death"), t("Bei Totem-Pop", "On totem pop")};
             int[] xs = {104, 149, 226}, ws = {42, 74, 100};
             for (int i = 0; i < 3; i++) {
-                if (button(g, modes[i], xs[i], 29, ws[i], settings.ringMode == i, 0xFFD455EA)) {
+                if (button(g, modes[i], xs[i], 29, ws[i], settings.ringMode == i, Extras.accent())) {
                     settings.ringMode = i;
                     settings.save();
                 }
@@ -1108,7 +1117,7 @@ public class TryCore implements ClientModInitializer {
             }
 
             big(g, "TOTEMS", 345, 7);
-            g.fill(342, 21, 584, 22, 0xFF5A2A78);
+            g.fill(342, 21, 584, 22, PopScreen.EDGE);
             g.text(font, t("Gegner hält Totems hoch", "Enemies hold totems high"), 346, 33, 0xFFD8D3E0);
             if (pill(g, 556, 30, settings.highTotems)) {
                 settings.highTotems = !settings.highTotems;
@@ -1116,9 +1125,37 @@ public class TryCore implements ClientModInitializer {
             }
             g.text(font, t("Nur bei dir zu sehen.", "Only you can see this."), 346, 52, 0xFF9A93A6);
 
-            if (button(g, t("Zurück", "Back"), 12, 275, 50, false, 0xFFD455EA)) {
+            if (button(g, t("Zurück", "Back"), 12, 275, 50, false, Extras.accent())) {
                 later(() -> openScreen(new SettingsScreen()));
             }
+        }
+    }
+
+    /** Die eigene Farbe für Menü, Fenster und Animation. */
+    private static final class MenuColorScreen extends PopScreen {
+        @Override
+        void content(GuiGraphicsExtractor g) {
+            frame(g);
+            big(g, t("DEINE FARBE", "YOUR COLOUR"), 12, 7);
+            g.fill(8, 21, 332, 22, PopScreen.EDGE);
+            colorRow(g, t("Farbe (Feld anklicken)", "Colour (click the field)"), 38, 7);
+            g.text(font, t("Gilt für Menü, Fenster und", "Used for menu, windows and"), 12, 228, 0xFFD8D3E0);
+            g.text(font, t("die Animation beim Joinen.", "the join animation."), 12, 240, 0xFFD8D3E0);
+            if (button(g, t("Blau", "Blue"), 12, 275, 50, false, Extras.accent())) {
+                settings.accent = 0x2E86FF;
+                settings.save();
+            }
+            if (button(g, t("Zurück", "Back"), 68, 275, 50, false, Extras.accent())) {
+                later(TryCore::openMenu);
+            }
+            if (button(g, t("Animation ansehen", "Play animation"), 124, 275, 120, false, Extras.accent())) {
+                settings.save();
+                later(() -> {
+                    openScreen(null);
+                    startIntro();
+                });
+            }
+            SettingsScreen.logo(g, 385, 85, 1f);
         }
     }
 
@@ -1131,7 +1168,7 @@ public class TryCore implements ClientModInitializer {
         void content(GuiGraphicsExtractor g) {
             frame(g);
             big(g, t("BLOCK-UMRISS", "BLOCK OUTLINE"), 12, 7);
-            g.fill(8, 21, 332, 22, 0xFF5A2A78);
+            g.fill(8, 21, 332, 22, PopScreen.EDGE);
             g.text(font, t("Eigener Umriss", "Own outline"), 12, 31, 0xFFD8D3E0);
             if (pill(g, 293, 28, settings.blockOutline)) {
                 settings.blockOutline = !settings.blockOutline;
@@ -1143,7 +1180,7 @@ public class TryCore implements ClientModInitializer {
             right(g, settings.outlineWidth + " px", 321, 73);
 
             big(g, t("FADENKREUZ", "CROSSHAIR"), 12, 93);
-            g.fill(8, 107, 332, 108, 0xFF5A2A78);
+            g.fill(8, 107, 332, 108, PopScreen.EDGE);
             g.text(font, t("Eigenes Fadenkreuz", "Own crosshair"), 12, 117, 0xFFD8D3E0);
             if (pill(g, 293, 114, settings.crosshair)) {
                 settings.crosshair = !settings.crosshair;
@@ -1161,12 +1198,12 @@ public class TryCore implements ClientModInitializer {
             g.text(font, t("Vorlagen:", "Presets:"), 12, 204, 0xFFD8D3E0);
             String[] names = {"Plus", t("Punkt", "Dot"), t("Kreis", "Circle"), "T", "X", t("Leer", "Empty")};
             for (int i = 0; i < names.length; i++) {
-                if (button(g, names[i], 12 + i * 53, 216, 50, false, 0xFFD455EA)) {
+                if (button(g, names[i], 12 + i * 53, 216, 50, false, Extras.accent())) {
                     settings.crossPixels = Extras.preset(i);
                     settings.save();
                 }
             }
-            if (button(g, t("Zurück", "Back"), 12, 275, 50, false, 0xFFD455EA)) {
+            if (button(g, t("Zurück", "Back"), 12, 275, 50, false, Extras.accent())) {
                 later(TryCore::openMenu);
             }
 
@@ -1197,7 +1234,7 @@ public class TryCore implements ClientModInitializer {
                 }
             }
             // Vorschau
-            PopScreen.box(g, 366, 240, 194, 54, 0xFF6E8FB8, 0xFF5A2A78);
+            PopScreen.box(g, 366, 240, 194, 54, 0xFF6E8FB8, PopScreen.EDGE);
             Extras.crosshair(g, 463, 267, 3);
         }
     }
@@ -1235,7 +1272,7 @@ public class TryCore implements ClientModInitializer {
                                   String id, Prices.Price price, List<Prices.Point> points) {
         points = Sales.day(id, points);
         Font font = Minecraft.getInstance().font;
-        int w = 200, h = (settings.history ? 200 : 162) + 12;
+        int w = 200, h = (settings.history ? 200 : 162) + (settings.sold24 ? 12 : 0);
         // Platz links neben dem Inventar (176 breit), damit nichts verdeckt wird
         float base = Math.min(1f, Math.max(0.5f, ((screenW - 176) / 2f - 8f) / w));
         float scale = Math.min((screenH - 8f) / h, base * settings.size / 100f);
@@ -1282,11 +1319,12 @@ public class TryCore implements ClientModInitializer {
         drawChange(g, font, price.previous(), price.now(), 138, 27);
         // Verkaufte Menge, darunter alles 12 Pixel tiefer
         g.pose().pushMatrix();
-        String sold = Sales.text(id);
-        g.text(font, t("Verkauft 24 h:", "Sold 24 h:"), 10, 50, WHITE);
-        g.text(font, sold, 92, 50, GOLD);
-        g.pose().translate(0, 12);
-        h -= 12;
+        if (settings.sold24) {
+            g.text(font, t("Verkauft 24 h:", "Sold 24 h:"), 10, 50, WHITE);
+            g.text(font, Sales.text(id), 92, 50, GOLD);
+            g.pose().translate(0, 12);
+            h -= 12;
+        }
         divider(g, w, 50);
 
         // Überschrift mit Balken-Symbol
@@ -1455,7 +1493,8 @@ public class TryCore implements ClientModInitializer {
         boolean chatSplit = true;
         boolean quickReply = true;
         boolean msgSound = true;
-        int theme = 0;
+        int accent = 0x2E86FF;
+        boolean sold24 = true;
         boolean nameAlarm = true;
         String nameWords = "";
         boolean salesTracker = true;
@@ -1558,16 +1597,20 @@ public class TryCore implements ClientModInitializer {
 
     private static int settingsTab = 0;
 
+    /** Das Menü: links die Kategorien, rechts je Zeile eine Einstellung. */
     private static final class SettingsScreen extends Screen {
-        private static final int PW = 376, PH = 336;
-        private static final int BACK = 0xF7121016, HOVER = 0xFF211C2B, LINE = 0xFF2E2839,
-                TEXT = 0xFFF0ECF6, DIM = 0xFF8F889C;
-        private static int ACCENT = 0xFF9B5CF0, SELECTED = 0xFF2E1A52;
+        private static final int PW = 376, PH = 312;
+        private static final int TEXT = 0xFFF0ECF6;
+        private static final int MX = 56, MW = 314;                 // rechte Spalte
+        private static int ACCENT, BACK, SIDE, ROW, EDGE, DIM, OFF, BUTTON, ICON;
 
         private boolean wasDown = true;   // der Klick, der das Menü geöffnet hat, zählt nicht
         private boolean clicked;
         private double mx, my;
         private String[] tip;             // Erklärung zum Feld unter der Maus
+        private int rowY, cursor, textWidth;
+        private String rowSub;
+        private String[] rowHelp;
 
         SettingsScreen() {
             super(Component.literal(t("TryCore Einstellungen", "TryCore Settings")));
@@ -1578,9 +1621,20 @@ public class TryCore implements ClientModInitializer {
             return false;
         }
 
-        void drawMenu(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+        /** Alle Flächen leiten sich von der selbst gewählten Farbe ab. */
+        private static void colors() {
             ACCENT = Extras.accent();
-            SELECTED = Extras.theme().selected();
+            BACK = Extras.mix(0xF7080A10, ACCENT, 0.05f);
+            SIDE = Extras.mix(0xFF05070D, ACCENT, 0.05f);
+            ROW = Extras.mix(0xFF0C0E16, ACCENT, 0.09f);
+            EDGE = Extras.mix(0xFF12141C, ACCENT, 0.26f);
+            DIM = Extras.mix(0xFF868A9C, ACCENT, 0.18f);
+            OFF = Extras.mix(0xFF2E303C, ACCENT, 0.08f);
+            BUTTON = Extras.mix(0xFF131620, ACCENT, 0.30f);
+        }
+
+        void drawMenu(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+            colors();
             // Gewählte Fenstergröße, aber nie größer als der Bildschirm
             float scale = Math.min(settings.menuSize / 100f, Math.min((width - 8f) / PW, (height - 8f) / PH));
             float ox = (width - PW * scale) / 2, oy = (height - PH * scale) / 2;
@@ -1605,7 +1659,6 @@ public class TryCore implements ClientModInitializer {
                 case 5 -> extras(g);
                 default -> prices(g);
             }
-            done(g);
             g.pose().popMatrix();
             if (tip != null) tooltip(g, mouseX, mouseY);
         }
@@ -1616,417 +1669,359 @@ public class TryCore implements ClientModInitializer {
         }
 
         private void frame(GuiGraphicsExtractor g) {
-            PopScreen.box(g, 0, 0, PW, PH, BACK, ACCENT);
-            PopScreen.box(g, 1, 1, PW - 2, PH - 2, BACK, ACCENT);
-            GEAR.draw(g, 20, 17);
-            text(g, t("Einstellungen", "Settings"), 36, 11, 1.5f, TEXT);
+            // Weicher Schein um das Fenster
+            round(g, -3, -3, PW + 6, PH + 6, ACCENT & 0x24FFFFFF);
+            round(g, -1, -1, PW + 2, PH + 2, ACCENT & 0x88FFFFFF);
+            round(g, 0, 0, PW, PH, BACK);
+            g.fill(1, 3, 50, PH - 3, SIDE);
+            g.fill(50, 1, 51, PH - 1, EDGE);
 
-            // Fenstergröße
-            if (small(g, 248, 9, t("Fenster kleiner", "Window smaller"))) {
-                settings.menuSize = Math.max(50, Math.min(settings.menuSize, visibleSize()) - 10);
-                settings.save();
-            }
-            g.text(font, "-", 258 - font.width("-") / 2, 15, TEXT);
-            String size = Math.min(settings.menuSize, visibleSize()) + " %";
-            g.text(font, size, 290 - font.width(size) / 2, 15, DIM);
-            if (small(g, 312, 9, t("Fenster größer (höchstens Bildschirmgröße)",
-                    "Window larger (at most screen size)"))) {
-                settings.menuSize = Math.min(150, settings.menuSize + 10);
-                settings.save();
-            }
-            g.text(font, "+", 322 - font.width("+") / 2, 15, TEXT);
-
-            // Schließen
-            if (small(g, 348, 9, t("Menü schließen", "Close menu"))) later(this::onClose);
-            for (int i = -5; i <= 5; i++) {
-                g.fill(357 + i, 18 + i, 359 + i, 20 + i, ACCENT);
-                g.fill(357 + i, 18 - i, 359 + i, 20 - i, ACCENT);
-            }
-            g.fill(1, 34, PW - 1, 35, ACCENT);
-
-            // Kategorien
+            logo(g, 5, 5, 0.26f);
+            Icon[] icons = {TAG, DOLLAR, SHIELD, BUBBLE, GEAR, BOLT};
             String[] tabs = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General"),
                     "Extras"};
             for (int i = 0; i < tabs.length; i++) {
-                int x = 8 + i * 60;
-                boolean active = settingsTab == i, hover = over(x, 39, 60, 19);
-                if (active || hover) PopScreen.box(g, x + 1, 39, 58, 19, active ? SELECTED : HOVER, active ? ACCENT : LINE);
-                g.text(font, tabs[i], x + 30 - font.width(tabs[i]) / 2, 45, active ? ACCENT : TEXT);
+                int y = 46 + i * 40;
+                boolean active = settingsTab == i, hover = over(9, y, 32, 32);
+                if (active) {
+                    round(g, 7, y - 2, 36, 36, ACCENT & 0x40FFFFFF);
+                    round(g, 9, y, 32, 32, ACCENT);
+                } else if (hover) {
+                    round(g, 9, y, 32, 32, ROW);
+                }
+                ICON = active ? 0xFFFFFFFF : hover ? ACCENT : DIM;
+                icons[i].draw(g, 25, y + 16);
+                if (hover) tip = new String[]{tabs[i]};
                 if (hover && clicked) {
                     settingsTab = i;
                     clicked = false;
                 }
             }
-            g.fill(1, 62, PW - 1, 63, LINE);
+
+            text(g, tabs[settingsTab], MX + 2, 11, 1.5f, TEXT);
+            // Fenstergröße und Schließen
+            cursor = PW - 8;
+            rowY = 6;
+            if (small(g, cursor - 18, 8, t("Menü schließen", "Close menu"))) later(this::onClose);
+            for (int i = -4; i <= 4; i++) {
+                g.fill(cursor - 10 + i, 16 + i, cursor - 8 + i, 18 + i, DIM);
+                g.fill(cursor - 10 + i, 16 - i, cursor - 8 + i, 18 - i, DIM);
+            }
+            int shown = Math.min(settings.menuSize, visibleSize());
+            if (small(g, cursor - 42, 8, t("Fenster größer", "Window larger"))) {
+                settings.menuSize = Math.min(150, settings.menuSize + 10);
+                settings.save();
+            }
+            g.text(font, "+", cursor - 33 - font.width("+") / 2, 13, TEXT);
+            String size = shown + " %";
+            g.text(font, size, cursor - 61 - font.width(size) / 2, 13, DIM);
+            if (small(g, cursor - 100, 8, t("Fenster kleiner", "Window smaller"))) {
+                settings.menuSize = Math.max(50, shown - 10);
+                settings.save();
+            }
+            g.text(font, "-", cursor - 91 - font.width("-") / 2, 13, TEXT);
         }
 
-        private static int rowStep() {
-            return settingsTab == 2 ? 34 : 40;
-        }
-
-        private static int rowY(int i) {
-            return 65 + i * rowStep();
+        /** Kleines Logo, in der gewählten Farbe. */
+        static void logo(GuiGraphicsExtractor g, float x, float y, float scale) {
+            g.pose().pushMatrix();
+            g.pose().translate(x, y);
+            g.pose().scale(scale, scale);
+            g.blit(RenderPipelines.GUI_TEXTURED, introTexture("logo_c"), 0, 0, 0f, 0f, 160, 130, 160, 130,
+                    Extras.accent());
+            g.blit(RenderPipelines.GUI_TEXTURED, introTexture("logo_w"), 0, 0, 0f, 0f, 160, 130, 160, 130,
+                    0xFFFFFFFF);
+            g.pose().popMatrix();
         }
 
         // ---------- Kategorie Preise ----------
 
         private void prices(GuiGraphicsExtractor g) {
-            if (tile(g, 8, rowY(0), 360, BARS,
-                    t("Preisfenster", "Price window"), t("Zeige das Preisfenster an", "Show the price window"), null,
-                    t("Fenster neben dem Inventar mit Sell-Preis,", "Window next to your inventory with sell price,"),
-                    t("Verkäufe und Preisverlauf.", "Sales and price history."))) {
+            row(g, 0, BARS, t("Preisfenster", "Price window"), t("Neben dem Inventar", "Next to inventory"),
+                    t("Sell-Preis, Verkäufe und Preisverlauf.", "Sell price, sales and history."));
+            if (sw(g, settings.enabled)) {
                 settings.enabled = !settings.enabled;
                 settings.save();
             }
-            if (!settings.enabled) {
-                g.text(font, t(": AUS", ": OFF"), 54 + font.width(t("Preisfenster", "Price window")),
-                        rowY(0) + 8, DIM);
-            }
-            PopScreen.box(g, 250, rowY(0) + 4, 114, 30, BACK, settings.enabled ? ACCENT : LINE);
-            drawChart(g, 252, rowY(0) + 5, 110, 28, Prices.history("minecraft:diamond"));
-
-            if (tile(g, 8, rowY(1), 178, SHRINK, t("Kleiner", "Smaller"),
-                    t("Fenster kleiner", "Smaller window"), null,
-                    t("Preisfenster 10 % kleiner.", "Price window 10 % smaller."))) {
-                settings.size = Math.max(50, settings.size - 10);
+            end(g);
+            row(g, 1, DOLLAR, t("Verkauft 24 h", "Sold 24 h"), t("Zeile im Preisfenster", "Line in price window"),
+                    t("Wie oft das Item verkauft wurde.", "How often the item was sold."));
+            if (sw(g, settings.sold24)) {
+                settings.sold24 = !settings.sold24;
                 settings.save();
             }
-            if (tile(g, 190, rowY(1), 178, EXPAND, t("Größer", "Larger"),
-                    t("Fenster größer", "Larger window"), null,
-                    t("Preisfenster 10 % größer.", "Price window 10 % larger."))) {
-                settings.size = Math.min(150, settings.size + 10);
-                settings.save();
-            }
-            if (tile(g, 8, rowY(2), 360, FRAME,
-                    t("Größe: ", "Size: ") + settings.size + " %", t("Klick: zurück auf 100 %", "Click: back to 100 %"),
-                    null, t("Preisfenster wieder normal groß.", "Price window at normal size again."))) {
-                settings.size = 100;
-                settings.save();
-            }
-            if (tile(g, 8, rowY(3), 360, CLOCK, t("Letzte Preise", "Recent prices"),
-                    t("Zeige die letzten Preise an", "Show the recent prices"), settings.history,
-                    t("Die drei letzten Preise mit Datum", "The last three prices with date"),
-                    t("unten im Preisfenster.", "at the bottom of the window."))) {
+            end(g);
+            row(g, 2, CLOCK, t("Letzte Preise", "Recent prices"), t("Mit Datum anzeigen", "Show with date"),
+                    t("Die drei letzten Preise mit Datum.", "The last three prices with date."));
+            if (sw(g, settings.history)) {
                 settings.history = !settings.history;
                 settings.save();
             }
-            if (tile(g, 8, rowY(4), 178, MOVE, t("Verschieben", "Move"),
-                    t("Fenster ziehen", "Drag window"), null,
-                    t("Zieh das Preisfenster mit der Maus", "Drag the price window with the mouse"),
-                    t("an die Stelle, wo du es haben willst.", "to where you want it."))) {
-                later(() -> openScreen(new MoveScreen()));
-            }
-            if (tile(g, 190, rowY(4), 178, REFRESH, t("Zurücksetzen", "Reset"),
-                    t("Position links", "Position left"), null,
-                    t("Setzt das Preisfenster wieder", "Puts the price window back"),
-                    t("nach links.", "to the left side."))) {
+            end(g);
+            row(g, 3, FRAME, t("Größe", "Size"), settings.size + " %",
+                    t("Größe des Preisfensters.", "Size of the price window."));
+            if (btn(g, "100 %", null)) size(100);
+            if (btn(g, " + ", null)) size(settings.size + 10);
+            if (btn(g, " - ", null)) size(settings.size - 10);
+            end(g);
+            row(g, 4, MOVE, t("Position", "Position"), t("Fenster ziehen", "Drag window"),
+                    t("Wohin das Preisfenster soll.", "Where the price window goes."));
+            if (btn(g, t("Links", "Left"), t("Wieder nach links setzen", "Back to the left"))) {
                 settings.posX = -1;
                 settings.posY = -1;
                 settings.save();
             }
+            if (btn(g, t("Ziehen", "Drag"), null)) later(() -> openScreen(new MoveScreen()));
+            end(g);
+        }
+
+        private static void size(int value) {
+            settings.size = Math.max(50, Math.min(150, value));
+            settings.save();
         }
 
         // ---------- Kategorie Handel ----------
 
         private void trade(GuiGraphicsExtractor g) {
-            if (tile(g, 8, rowY(0), 360, DOLLAR, t("Inventarwert", "Inventory value"),
-                    t("Sell-Wert von Inventar und Kisten", "Sell value of inventory and chests"),
-                    settings.inventoryValue,
-                    t("Zeigt oben, was alles zusammen beim Sell", "Shows at the top what everything is"),
-                    t("wert ist.", "worth when selling."))) {
+            row(g, 0, DOLLAR, t("Inventarwert", "Inventory value"), t("Inventar und Kisten", "Inventory and chests"),
+                    t("Zeigt, was alles beim Sell wert ist.", "Shows what everything is worth."));
+            if (sw(g, settings.inventoryValue)) {
                 settings.inventoryValue = !settings.inventoryValue;
                 settings.save();
             }
-            if (tile(g, 8, rowY(1), 360, GOLD_BELL, t("Preisalarm", "Price alert"),
-                    t("Meldung, wenn dein Wunschpreis erreicht ist", "Message when your target is reached"),
-                    settings.alarmsOn,
-                    t("Schreibt dir in den Chat, wenn der", "Writes in chat when the sell price"),
-                    t("Sell-Preis dein Ziel erreicht.", "reaches your target."))) {
+            end(g);
+            row(g, 1, GOLD_BELL, t("Preisalarm", "Price alert"), t("Bei deinem Wunschpreis", "At your target price"),
+                    t("Meldet sich, wenn der Sell-Preis", "Tells you when the sell price"),
+                    t("dein Ziel erreicht.", "reaches your target."));
+            if (sw(g, settings.alarmsOn)) {
                 settings.alarmsOn = !settings.alarmsOn;
                 settings.save();
             }
-            if (tile(g, 8, rowY(2), 360, TAG, t("Preisalarme einstellen...", "Set price alerts..."),
-                    t("Wunschpreis pro Item eintragen", "Enter a target price per item"), null,
-                    t("Liste deiner Items mit Eingabefeld.", "List of your items with a text field."))) {
+            if (btn(g, t("Preise...", "Prices..."), t("Wunschpreise eintragen", "Enter target prices"))) {
                 later(() -> openScreen(new AlarmScreen()));
             }
+            end(g);
+            row(g, 2, TAG, t("Verkaufs-Tracker", "Sales tracker"), t("Heute mit /sell", "Today with /sell"),
+                    t("Zeigt, was du heute mit", "Shows what you earned"),
+                    t("/sell verdient hast.", "with /sell today."));
+            if (sw(g, settings.salesTracker)) {
+                settings.salesTracker = !settings.salesTracker;
+                settings.save();
+            }
+            if (btn(g, t("Ziehen", "Drag"), t("Tracker verschieben", "Move the tracker"))) {
+                later(() -> openScreen(new Extras.SalesMoveScreen()));
+            }
+            if (btn(g, t("Auf 0", "Reset"), t("Zahlen von heute löschen", "Clear today's numbers"))) {
+                settings.salesMoney = 0;
+                settings.salesItems = 0;
+                settings.save();
+            }
+            end(g);
         }
 
         // ---------- Kategorie PvP ----------
 
         private void pvp(GuiGraphicsExtractor g) {
-            if (tile(g, 8, rowY(0), 360, totem(LOCK), t("Totem-Sperre (3 s)", "Totem lock (3 s)"),
-                    t("Totem in der Off-Hand festhalten", "Keep the totem in your off hand"), settings.totemLock,
+            row(g, 0, totem(LOCK), t("Totem-Sperre", "Totem lock"), t("3 Sekunden in der Off-Hand", "3 s in off hand"),
                     t("Ein Totem in der Off-Hand kann man erst", "A totem in your off hand can only be"),
-                    t("nach 3 Sekunden wieder herausnehmen.", "taken out again after 3 seconds."))) {
+                    t("nach 3 Sekunden wieder herausnehmen.", "taken out again after 3 seconds."));
+            if (sw(g, settings.totemLock)) {
                 settings.totemLock = !settings.totemLock;
                 settings.save();
             }
-            if (tile(g, 8, rowY(1), 178, totem(COUNT), t("Totem-Zähler", "Totem count"),
-                    settings.totemCounter ? t("AN", "ON") : t("AUS", "OFF"), null,
-                    t("Zeigt, wie viele Totems du noch hast.", "Shows how many totems you have left."))) {
+            end(g);
+            row(g, 1, totem(COUNT), t("Totem-Zähler", "Totem count"), t("Wie viele du hast", "How many you have"),
+                    t("Zeigt, wie viele Totems du noch hast.", "Shows how many totems you have left."));
+            if (sw(g, settings.totemCounter)) {
                 settings.totemCounter = !settings.totemCounter;
                 settings.save();
             }
-            if (tile(g, 190, rowY(1), 178, CROSS, t("Verschieben", "Move"),
-                    t("Zähler ziehen", "Drag counter"), null,
-                    t("Zieh den Totem-Zähler mit der Maus.", "Drag the totem counter with the mouse."))) {
-                later(() -> openScreen(new TotemMoveScreen()));
-            }
-            if (tile(g, 8, rowY(2), 360, CHESTPLATE, t("Rüstungs-Warnung", "Armor warning"),
-                    t("Meldet fast kaputte Rüstung", "Warns about almost broken armor"), settings.armorWarn,
-                    t("Kleines Symbol am linken Rand,", "Small icon at the left edge"),
-                    t("bevor ein Rüstungsteil kaputtgeht.", "before a piece of armor breaks."))) {
+            if (btn(g, t("Ziehen", "Drag"), null)) later(() -> openScreen(new TotemMoveScreen()));
+            end(g);
+            row(g, 2, CHESTPLATE, t("Rüstungs-Warnung", "Armor warning"), t("Fast kaputte Rüstung", "Almost broken"),
+                    t("Kleines Symbol am linken Rand.", "Small icon at the left edge."));
+            if (sw(g, settings.armorWarn)) {
                 settings.armorWarn = !settings.armorWarn;
                 settings.save();
             }
-            if (tile(g, 8, rowY(3), 360, WARNING,
-                    t("Warnen ab ", "Warn below ") + settings.armorPercent + " %",
-                    t("Klick zum Ändern", "Click to change"), null,
-                    t("Ab wie viel Rest-Haltbarkeit gewarnt wird.", "Remaining durability that triggers it."))) {
+            if (btn(g, t("ab ", "below ") + settings.armorPercent + " %", t("Klick zum Ändern", "Click to change"))) {
                 settings.armorPercent = settings.armorPercent >= 30 ? 5 : settings.armorPercent + 5;
                 settings.save();
             }
-            if (tile(g, 8, rowY(4), 178, totem(SPARK), t("Pop-Effekte...", "Pop effects..."),
-                    t("Totem-Pop", "Totem pop"), null,
-                    t("Farben für Partikel und Figur,", "Colours for particles and figure"),
-                    t("wenn ein Totem poppt.", "when a totem pops."))) {
-                later(() -> openScreen(new PopScreen()));
-            }
-            if (tile(g, 190, rowY(4), 178, RING, t("Kreis & Totems", "Ring & totems"),
-                    t("Ring und Haltung", "Ring and pose"), null,
+            end(g);
+            row(g, 3, totem(SPARK), t("Pop-Effekte", "Pop effects"), t("Farben beim Totem-Pop", "Totem pop colours"),
+                    t("Farben für Partikel und Figur.", "Colours for particles and figure."));
+            if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new PopScreen()));
+            end(g);
+            row(g, 4, RING, t("Kreis & Totems", "Ring & totems"), t("Ring und Haltung", "Ring and pose"),
                     t("Kreis bei Tod oder Totem-Pop,", "Ring on death or totem pop,"),
-                    t("Totems beim Gegner hochhalten.", "raised totems on enemies."))) {
-                later(() -> openScreen(new RingScreen()));
-            }
-            if (tile(g, 8, rowY(5), 178, HOURGLASS, t("Effekt-Timer", "Effect timer"),
-                    settings.effectTimer ? t("AN", "ON") : t("AUS", "OFF"), null,
-                    t("Zeigt, wie lange deine", "Shows how long your"),
-                    t("Effekte noch laufen.", "effects will last."))) {
+                    t("Totems beim Gegner hochhalten.", "raised totems on enemies."));
+            if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new RingScreen()));
+            end(g);
+            row(g, 5, HOURGLASS, t("Effekt-Timer", "Effect timer"), t("Restzeit der Effekte", "Time left"),
+                    t("Zeigt, wie lange Effekte noch laufen.", "Shows how long effects last."));
+            if (sw(g, settings.effectTimer)) {
                 settings.effectTimer = !settings.effectTimer;
                 settings.save();
             }
-            if (tile(g, 190, rowY(5), 178, CROSS, t("Anpassen", "Adjust"),
-                    t("Ort & Größe", "Place & size"), null,
-                    t("Effekt-Timer verschieben und", "Move and resize"),
-                    t("größer oder kleiner machen.", "the effect timer."))) {
+            if (btn(g, t("Anpassen", "Adjust"), t("Ort und Größe", "Place and size"))) {
                 later(() -> openScreen(new EffectMoveScreen()));
             }
-            if (tile(g, 8, rowY(6), 178, SHIELD, t("Drop-Schutz", "Drop guard"),
-                    settings.dropGuardOn ? t("AN", "ON") : t("AUS", "OFF"), null,
-                    t("Gewählte Items muss man 2x droppen.", "Picked items need two presses to drop."))) {
+            end(g);
+            row(g, 6, SHIELD, t("Drop-Schutz", "Drop guard"), t("2x drücken zum Droppen", "Press twice to drop"),
+                    t("Gewählte Items muss man 2x droppen.", "Picked items need two presses."));
+            if (sw(g, settings.dropGuardOn)) {
                 settings.dropGuardOn = !settings.dropGuardOn;
                 settings.save();
             }
-            if (tile(g, 190, rowY(6), 178, TAG, t("Items wählen...", "Pick items..."),
-                    t("Für Drop-Schutz", "For drop guard"), null,
-                    t("Wähle Items, bei denen man die", "Pick items that need the drop"),
-                    t("Drop-Taste 2x drücken muss.", "key pressed twice."))) {
-                later(() -> openScreen(new DropScreen()));
-            }
+            if (btn(g, "Items...", t("Items wählen", "Pick items"))) later(() -> openScreen(new DropScreen()));
+            end(g);
         }
 
         // ---------- Kategorie Chat ----------
 
         private void chat(GuiGraphicsExtractor g) {
-            if (tile(g, 8, rowY(0), 360, BUBBLE, t("Privater Chat", "Private chat"),
-                    t("MSGs und TPAs rechts extra anzeigen", "Show MSGs and TPAs separately"), settings.chatSplit,
-                    t("Sie verschwinden aus dem normalen Chat.", "They are removed from the normal chat."),
-                    t("TPA-Knöpfe: Chat öffnen und anklicken.", "TPA buttons: open chat and click."))) {
+            row(g, 0, BUBBLE, t("Privater Chat", "Private chat"), t("MSG und TPA rechts extra", "MSG and TPA apart"),
+                    t("Sie verschwinden aus dem normalen Chat.", "They leave the normal chat."),
+                    t("TPA-Knöpfe: Chat öffnen und anklicken.", "TPA buttons: open chat and click."));
+            if (sw(g, settings.chatSplit)) {
                 settings.chatSplit = !settings.chatSplit;
                 settings.save();
             }
-            if (tile(g, 8, rowY(1), 178, SHRINK, t("Kleiner", "Smaller"),
-                    settings.chatSize + " %", null, t("Extra Chat 10 % kleiner.", "Private chat 10 % smaller."))) {
-                settings.chatSize = Math.max(50, settings.chatSize - 10);
-                settings.save();
-            }
-            if (tile(g, 190, rowY(1), 178, EXPAND, t("Größer", "Larger"),
-                    settings.chatSize + " %", null, t("Extra Chat 10 % größer.", "Private chat 10 % larger."))) {
-                settings.chatSize = Math.min(150, settings.chatSize + 10);
-                settings.save();
-            }
-            if (tile(g, 8, rowY(2), 178, CROSS, t("Verschieben", "Move"),
-                    t("Chat ziehen", "Drag chat"), null,
-                    t("Zieh den extra Chat mit der Maus.", "Drag the private chat with the mouse."))) {
-                later(() -> openScreen(new ChatMoveScreen()));
-            }
-            if (tile(g, 190, rowY(2), 178, REFRESH, t("Zurücksetzen", "Reset"),
-                    t("Größe & Position", "Size & position"), null,
-                    t("Wieder rechts neben den Chat.", "Back to the right of the chat."))) {
+            end(g);
+            row(g, 1, MOVE, t("Größe & Ort", "Size & place"), settings.chatSize + " %",
+                    t("Größe und Platz vom extra Chat.", "Size and place of the private chat."));
+            if (btn(g, "Reset", null)) {
                 settings.chatSize = 100;
                 settings.chatX = -1;
                 settings.chatY = -1;
                 settings.save();
             }
-            if (tile(g, 8, rowY(3), 360, CLOCK, t("Zeitstempel", "Timestamps"),
-                    t("Uhrzeit vor Chatnachrichten", "Time before chat messages"), settings.chatTimes,
-                    t("Zeigt z. B. [19:48] vor jeder", "Shows e.g. [19:48] before each"),
-                    t("Nachricht vom Server.", "message from the server."))) {
+            if (btn(g, t("Ziehen", "Drag"), null)) later(() -> openScreen(new ChatMoveScreen()));
+            if (btn(g, " + ", null)) {
+                settings.chatSize = Math.min(150, settings.chatSize + 10);
+                settings.save();
+            }
+            if (btn(g, " - ", null)) {
+                settings.chatSize = Math.max(50, settings.chatSize - 10);
+                settings.save();
+            }
+            end(g);
+            row(g, 2, CLOCK, t("Zeitstempel", "Timestamps"), t("Uhrzeit anzeigen", "Show the time"),
+                    t("Zeigt z. B. [19:48] vor Nachrichten.", "Shows e.g. [19:48] before messages."));
+            if (sw(g, settings.chatTimes)) {
                 settings.chatTimes = !settings.chatTimes;
                 settings.save();
             }
-            if (tile(g, 8, rowY(4), 178, BELL, t("MSG-Ton", "MSG sound"),
-                    settings.msgSound ? t("AN", "ON") : t("AUS", "OFF"), null,
-                    t("Ton bei neuer MSG", "Sound on new MSG"),
-                    t("oder TPA-Anfrage.", "or TPA request."))) {
+            end(g);
+            Tone tone = TONES[toneIndex()];
+            row(g, 3, BELL, t("MSG-Ton", "MSG sound"),
+                    (toneIndex() + 1) + "/" + TONES.length + " " + t(tone.de(), tone.en()),
+                    t("Ton bei neuer MSG oder TPA.", "Sound on new MSG or TPA."));
+            if (sw(g, settings.msgSound)) {
                 settings.msgSound = !settings.msgSound;
                 settings.save();
             }
-            if (tile(g, 190, rowY(4), 178, BOLT, t("Schnell antworten", "Quick reply"),
-                    settings.quickReply ? t("AN", "ON") : t("AUS", "OFF"), null,
+            boolean next = btn(g, t("Nächster", "Next"), t("Nächsten Ton wählen", "Pick the next sound"));
+            boolean play = btn(g, t("Hören", "Play"), null);
+            if (next) {
+                settings.msgTone = (toneIndex() + 1) % TONES.length;
+                settings.save();
+            }
+            LocalPlayer player = Minecraft.getInstance().player;
+            if ((next || play) && player != null) playTone(player);
+            end(g);
+            row(g, 4, BOLT, t("Schnell antworten", "Quick reply"), t("MSG anklicken", "Click a MSG"),
                     t("Chat öffnen und MSG im extra", "Open chat and click a MSG"),
-                    t("Chat anklicken.", "in the private chat."))) {
+                    t("Chat anklicken.", "in the private chat."));
+            if (sw(g, settings.quickReply)) {
                 settings.quickReply = !settings.quickReply;
                 settings.save();
             }
-            Tone tone = TONES[toneIndex()];
-            if (tile(g, 8, rowY(5), 178, NOTE, t(tone.de(), tone.en()),
-                    t("Ton ", "Sound ") + (toneIndex() + 1) + "/" + TONES.length + t(" · anhören", " · play"), null,
-                    t("Spielt den gewählten Ton ab.", "Plays the selected sound."))) {
-                LocalPlayer player = Minecraft.getInstance().player;
-                if (player != null) playTone(player);
-            }
-            if (tile(g, 190, rowY(5), 178, NEXT, t("Nächster Ton", "Next sound"),
-                    t("Von 10 wählen", "Pick one of 10"), null,
-                    t("Wechselt zum nächsten Ton", "Switches to the next sound"),
-                    t("und spielt ihn ab.", "and plays it."))) {
-                settings.msgTone = (toneIndex() + 1) % TONES.length;
-                settings.save();
-                LocalPlayer player = Minecraft.getInstance().player;
-                if (player != null) playTone(player);
-            }
+            end(g);
         }
 
         // ---------- Kategorie Allgemein ----------
 
         private void general(GuiGraphicsExtractor g) {
-            if (tile(g, 8, rowY(0), 360, ENVELOPE, t("Nachrichten öffnen", "Open messages"),
-                    t("Fenster für private Nachrichten", "Window for private messages"), null,
-                    t("Geht auch mit der Nachrichten-Taste.", "Also works with the messages key."))) {
-                later(() -> openScreen(new MessengerScreen()));
-            }
-            if (tile(g, 8, rowY(1), 360, REFRESH,
-                    t("Fenstergröße zurücksetzen", "Reset window size"),
-                    t("Dieses Menü wieder auf 100 %", "This menu back to 100 %"), null,
-                    t("Oben mit - und + änderst du die Größe.", "Use - and + at the top to resize."))) {
-                settings.menuSize = 100;
-                settings.save();
-            }
-            if (tile(g, 8, rowY(2), 178, RING, t("Begrüßung", "Join animation"),
-                    settings.joinAnim ? t("AN", "ON") : t("AUS", "OFF"), null,
-                    t("Animation beim Joinen", "Animation when you join"),
-                    t("auf TryCity.", "TryCity."))) {
+            row(g, 0, ENVELOPE, t("Nachrichten", "Messages"), t("Fenster für MSGs", "Window for MSGs"),
+                    t("Geht auch mit der Nachrichten-Taste.", "Also works with the messages key."));
+            if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new MessengerScreen()));
+            end(g);
+            row(g, 1, RING, t("Deine Farbe", "Your colour"),
+                    String.format("#%06X", ACCENT & 0xFFFFFF),
+                    t("Farbe für Menü, Fenster und", "Colour for menu, windows"),
+                    t("die Animation beim Joinen.", "and the join animation."));
+            g.fill(cursor - 14, rowY + 10, cursor, rowY + 24, ACCENT);
+            cursor -= 20;
+            if (btn(g, t("Ändern", "Change"), null)) later(() -> openScreen(new MenuColorScreen()));
+            end(g);
+            row(g, 2, NEXT, t("Begrüßung", "Join animation"), t("Beim Joinen auf TryCity", "When joining TryCity"),
+                    t("Die Animation mit dem Logo.", "The logo animation."));
+            if (sw(g, settings.joinAnim)) {
                 settings.joinAnim = !settings.joinAnim;
                 settings.save();
             }
-            if (tile(g, 190, rowY(2), 178, NEXT, t("Ansehen", "Preview"),
-                    t("Jetzt abspielen", "Play it now"), null,
-                    t("Schließt das Menü und", "Closes the menu and"),
-                    t("spielt die Animation ab.", "plays the animation."))) {
+            if (btn(g, t("Ansehen", "Preview"), null)) {
                 later(() -> {
                     openScreen(null);
                     startIntro();
                 });
             }
-            Extras.Theme theme = Extras.theme();
-            if (tile(g, 8, rowY(3), 360, FRAME, t("Farbthema: ", "Theme: ") + t(theme.de(), theme.en()),
-                    t("Klick für die nächste Farbe", "Click for the next colour"), null,
-                    t("Ändert die Farbe von Menü und Fenstern.", "Changes the colour of menu and windows."))) {
-                settings.theme = Math.floorMod(settings.theme + 1, Extras.THEMES.length);
-                settings.save();
-                PURPLE = Extras.accent();
-            }
-            if (tile(g, 8, rowY(4), 178, EXPAND, t("Exportieren", "Export"),
-                    t("In Zwischenablage", "To clipboard"), null,
-                    t("Ohne Notizen und Schnellbefehle.", "Without notes and quick commands."))) {
-                Extras.exportSettings();
-            }
-            if (tile(g, 190, rowY(4), 178, SHRINK, t("Importieren", "Import"),
-                    t("Aus Zwischenablage", "From clipboard"), null,
-                    t("Vorher den Text eines Freundes", "Copy a friend's text first,"),
-                    t("kopieren (Strg+C).", "then click here."))) {
-                Extras.importSettings();
-            }
-            g.text(font, Extras.status, 188 - font.width(Extras.status) / 2, rowY(5) + 8, ACCENT);
+            end(g);
+            row(g, 3, EXPAND, t("Einstellungen teilen", "Share settings"),
+                    Extras.status.isEmpty() ? t("Über Zwischenablage", "Via clipboard") : Extras.status,
+                    t("Ohne Notizen und Schnellbefehle.", "Without notes and quick commands."),
+                    t("Import: Text vorher mit Strg+C kopieren.", "Import: copy the text first."));
+            if (btn(g, "Import", null)) Extras.importSettings();
+            if (btn(g, "Export", null)) Extras.exportSettings();
+            end(g);
         }
 
         // ---------- Kategorie Extras ----------
 
         private void extras(GuiGraphicsExtractor g) {
-            if (tile(g, 8, rowY(0), 178, BELL, t("Namens-Alarm", "Name alert"), onOff(settings.nameAlarm), null,
+            row(g, 0, BELL, t("Namens-Alarm", "Name alert"), t("Ton bei deinem Namen", "Sound on your name"),
                     t("Ton, wenn jemand deinen Namen", "Sound when someone writes"),
-                    t("in den Chat schreibt.", "your name in chat."))) {
+                    t("in den Chat schreibt.", "your name in chat."));
+            if (sw(g, settings.nameAlarm)) {
                 settings.nameAlarm = !settings.nameAlarm;
                 settings.save();
             }
-            if (tile(g, 190, rowY(0), 178, TAG, t("Alarm-Wörter", "Alert words"),
-                    t("Weitere Wörter", "More words"), null, t("Zusätzlich zu deinem Namen.", "Besides your name."))) {
+            if (btn(g, t("Wörter...", "Words..."), t("Weitere Alarm-Wörter", "More alert words"))) {
                 later(() -> openScreen(new Extras.WordsScreen()));
             }
-            if (tile(g, 8, rowY(1), 178, DOLLAR, t("Verkaufs-Tracker", "Sales tracker"),
-                    onOff(settings.salesTracker), null,
-                    t("Zeigt, was du heute mit", "Shows what you earned"),
-                    t("/sell verdient hast.", "with /sell today."))) {
-                settings.salesTracker = !settings.salesTracker;
-                settings.save();
-            }
-            if (tile(g, 190, rowY(1), 178, MOVE, t("Verschieben", "Move"), t("Tracker ziehen", "Drag tracker"), null,
-                    t("Den Verkaufs-Tracker verschieben.", "Move the sales tracker."))) {
-                later(() -> openScreen(new Extras.SalesMoveScreen()));
-            }
-            if (tile(g, 8, rowY(2), 178, REFRESH, t("Tracker leeren", "Clear tracker"), t("Heute auf 0", "Today to 0"),
-                    null, t("Setzt die Zahlen von heute zurück.", "Resets today's numbers."))) {
-                settings.salesMoney = 0;
-                settings.salesItems = 0;
-                settings.save();
-            }
-            if (tile(g, 190, rowY(2), 178, BUBBLE, t("Chat-Suche", "Chat search"), t("Alte Nachrichten", "Old messages"),
-                    null, t("Durchsucht den Chat seit", "Searches the chat since"),
-                    t("dem Start von Minecraft.", "Minecraft started."))) {
-                later(() -> openScreen(new Extras.SearchScreen()));
-            }
-            if (tile(g, 8, rowY(3), 178, ENVELOPE, t("Notizblock", "Notepad"), t("Eigene Notizen", "Your notes"), null,
-                    t("12 Zeilen, wird gespeichert.", "12 lines, saved."))) {
-                later(() -> openScreen(new Extras.NotesScreen()));
-            }
-            if (tile(g, 190, rowY(3), 178, BOLT, t("Schnellbefehle", "Quick commands"),
-                    t("Eigene Tasten", "Own keys"), null,
-                    t("Bis zu 8 Befehle auf Tasten legen,", "Put up to 8 commands on keys,"),
-                    t("z. B. /sell oder /home.", "e.g. /sell or /home."))) {
-                later(() -> openScreen(new Extras.CommandScreen()));
-            }
-            if (tile(g, 8, rowY(4), 178, FRAME, t("Block-Umriss", "Block outline"), onOff(settings.blockOutline), null,
-                    t("Farbiger Rahmen um den Block,", "Coloured frame around the block"),
-                    t("den du ansiehst.", "you look at."))) {
-                settings.blockOutline = !settings.blockOutline;
-                settings.save();
-            }
-            if (tile(g, 190, rowY(4), 178, CROSS, t("Fadenkreuz", "Crosshair"), onOff(settings.crosshair), null,
-                    t("Dein selbst gemaltes Fadenkreuz.", "Your own painted crosshair."))) {
+            end(g);
+            row(g, 1, BUBBLE, t("Chat-Suche", "Chat search"), t("Alte Nachrichten", "Old messages"),
+                    t("Sucht im Chat seit dem Start.", "Searches the chat since start."));
+            if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new Extras.SearchScreen()));
+            end(g);
+            row(g, 2, ENVELOPE, t("Notizblock", "Notepad"), t("12 Zeilen", "12 lines"),
+                    t("Wird automatisch gespeichert.", "Saved automatically."));
+            if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new Extras.NotesScreen()));
+            end(g);
+            row(g, 3, BOLT, t("Schnellbefehle", "Quick commands"), t("8 eigene Tasten", "8 own keys"),
+                    t("Befehle auf Tasten legen,", "Put commands on keys,"),
+                    t("z. B. /sell oder /home.", "e.g. /sell or /home."));
+            if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new Extras.CommandScreen()));
+            end(g);
+            row(g, 4, CROSS, t("Fadenkreuz", "Crosshair"), t("Selbst gemalt", "Painted by you"),
+                    t("Dein eigenes Fadenkreuz.", "Your own crosshair."));
+            if (sw(g, settings.crosshair)) {
                 settings.crosshair = !settings.crosshair;
                 settings.save();
             }
-            if (tile(g, 8, rowY(5), 360, RING, t("Umriss & Fadenkreuz gestalten...", "Design outline & crosshair..."),
-                    t("Farbe, Größe und selbst malen", "Colour, size and painting"), null,
-                    t("Öffnet das Gestaltungs-Fenster.", "Opens the design window."))) {
-                later(() -> openScreen(new LookScreen()));
+            if (btn(g, t("Malen...", "Paint..."), null)) later(() -> openScreen(new LookScreen()));
+            end(g);
+            row(g, 5, FRAME, t("Block-Umriss", "Block outline"), t("Rahmen um den Block", "Frame around block"),
+                    t("Farbiger Rahmen um den Block,", "Coloured frame around the block"),
+                    t("den du ansiehst.", "you look at."));
+            if (sw(g, settings.blockOutline)) {
+                settings.blockOutline = !settings.blockOutline;
+                settings.save();
             }
-        }
-
-        private static String onOff(boolean on) {
-            return on ? t("AN", "ON") : t("AUS", "OFF");
-        }
-
-        private void done(GuiGraphicsExtractor g) {
-            boolean hover = over(8, 308, 360, 21);
-            PopScreen.box(g, 8, 308, 360, 21, hover ? HOVER : BACK, hover ? ACCENT : LINE);
-            String label = t("Fertig", "Done");
-            int start = 188 - (font.width(label) + 20) / 2;
-            for (int i = 0; i < 4; i++) g.fill(start + i, 317 + i, start + i + 2, 320 + i, ACCENT);
-            for (int i = 0; i < 8; i++) g.fill(start + 3 + i, 320 - i, start + 5 + i, 323 - i, ACCENT);
-            g.text(font, label, start + 20, 315, TEXT);
-            if (hover && clicked) later(this::onClose);
+            if (btn(g, t("Farbe...", "Colour..."), null)) later(() -> openScreen(new LookScreen()));
+            end(g);
         }
 
         // ---------- Bausteine ----------
@@ -2035,46 +2030,67 @@ public class TryCore implements ClientModInitializer {
             return mx >= x && mx < x + w && my >= y && my < y + h;
         }
 
+        /** Rechteck mit runden Ecken. */
+        private static void round(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
+            g.fill(x + 3, y, x + w - 3, y + 1, color);
+            g.fill(x + 1, y + 1, x + w - 1, y + 3, color);
+            g.fill(x, y + 3, x + w, y + h - 3, color);
+            g.fill(x + 1, y + h - 3, x + w - 1, y + h - 1, color);
+            g.fill(x + 3, y + h - 1, x + w - 3, y + h, color);
+        }
+
         private boolean small(GuiGraphicsExtractor g, int x, int y, String help) {
-            boolean hover = over(x, y, 20, 20);
-            PopScreen.box(g, x, y, 20, 20, hover ? HOVER : BACK, hover ? ACCENT : LINE);
-            if (hover) tip = new String[]{help};
-            return hover && clicked;
-        }
-
-        /** Eine Zeile: Symbol, Titel, Beschreibung und bei on != null ein Schalter. */
-        private boolean tile(GuiGraphicsExtractor g, int x, int y, int w, Icon icon, String head, String sub,
-                             Boolean on, String... help) {
-            int h = rowStep() - 2;
-            boolean hover = over(x, y, w, h);
+            boolean hover = over(x, y, 18, 18);
             if (hover) {
-                PopScreen.box(g, x, y, w, h, HOVER, HOVER);
-                tip = help;
-            }
-            g.fill(x, y + h + 1, x + w, y + h + 2, LINE);
-            if (x > 8) g.fill(x - 2, y + 4, x - 1, y + h - 4, LINE);
-            icon.draw(g, x + 22, y + h / 2);
-            int top = y + (h - 23) / 2;
-            g.text(font, head, x + 46, top + 1, TEXT);
-            g.text(font, sub, x + 46, top + 15, DIM);
-            if (on != null) {
-                if (on && settingsTab == 2) {
-                    g.text(font, t(": AN", ": ON"), x + 46 + font.width(head), top + 1, ACCENT);
-                }
-                toggle(g, x + w - 40, y + h / 2 - 7, on);
+                round(g, x, y, 18, 18, BUTTON);
+                tip = new String[]{help};
             }
             return hover && clicked;
         }
 
-        private static void toggle(GuiGraphicsExtractor g, int x, int y, boolean on) {
-            int color = on ? ACCENT : 0xFF3A3448;
-            g.fill(x + 3, y, x + 27, y + 14, color);
-            g.fill(x + 1, y + 1, x + 29, y + 13, color);
-            g.fill(x, y + 3, x + 30, y + 11, color);
-            int cx = on ? x + 23 : x + 7;
-            g.fill(cx - 3, y + 2, cx + 3, y + 12, TEXT);
-            g.fill(cx - 5, y + 4, cx + 5, y + 10, TEXT);
-            g.fill(cx - 4, y + 3, cx + 4, y + 11, TEXT);
+        /** Beginnt eine Zeile. Danach Schalter und Knöpfe von rechts nach links, dann end(). */
+        private void row(GuiGraphicsExtractor g, int i, Icon icon, String head, String sub, String... help) {
+            rowY = 36 + i * 38;
+            rowSub = sub;
+            rowHelp = help;
+            cursor = MX + MW - 8;
+            boolean hover = over(MX, rowY, MW, 34);
+            round(g, MX, rowY, MW, 34, hover ? BUTTON : EDGE);
+            round(g, MX + 1, rowY + 1, MW - 2, 32, ROW);
+            if (hover) tip = help;
+            ICON = ACCENT;
+            icon.draw(g, MX + 19, rowY + 17);
+            g.text(font, head, MX + 38, rowY + 7, TEXT);
+        }
+
+        /** Beschreibung, gekürzt auf den Platz, den die Knöpfe übrig lassen. */
+        private void end(GuiGraphicsExtractor g) {
+            textWidth = cursor - (MX + 38) - 2;
+            g.text(font, font.plainSubstrByWidth(rowSub, Math.max(0, textWidth)), MX + 38, rowY + 20, DIM);
+        }
+
+        private boolean sw(GuiGraphicsExtractor g, boolean on) {
+            int x = cursor - 26, y = rowY + 11;
+            cursor = x - 6;
+            boolean hover = over(x - 2, y - 4, 30, 20);
+            if (on) round(g, x - 2, y - 2, 30, 16, ACCENT & 0x40FFFFFF);
+            round(g, x, y, 26, 12, on ? ACCENT : OFF);
+            int knob = on ? x + 15 : x + 2;
+            g.fill(knob + 2, y + 2, knob + 7, y + 10, 0xFFFFFFFF);
+            g.fill(knob + 1, y + 3, knob + 8, y + 9, 0xFFFFFFFF);
+            if (hover) tip = new String[]{on ? t("An - Klick zum Ausschalten", "On - click to turn off")
+                    : t("Aus - Klick zum Einschalten", "Off - click to turn on")};
+            return hover && clicked;
+        }
+
+        private boolean btn(GuiGraphicsExtractor g, String label, String help) {
+            int w = font.width(label) + 10, x = cursor - w;
+            cursor = x - 3;
+            boolean hover = over(x, rowY + 9, w, 16);
+            round(g, x, rowY + 9, w, 16, hover ? ACCENT : BUTTON);
+            g.text(font, label, x + 5, rowY + 13, TEXT);
+            if (hover) tip = help != null ? new String[]{help} : rowHelp;
+            return hover && clicked;
         }
 
         private void text(GuiGraphicsExtractor g, String text, int x, int y, float size, int color) {
@@ -2093,7 +2109,7 @@ public class TryCore implements ClientModInitializer {
             int x = Math.max(2, Math.min(mouseX + 10, width - w - 2));
             int y = mouseY + 12 + h > height ? mouseY - h - 4 : mouseY + 12;
             g.nextStratum();
-            PopScreen.box(g, x, y, w, h, 0xFA1A1522, ACCENT);
+            PopScreen.box(g, x, y, w, h, BACK | 0xFF000000, ACCENT);
             for (int i = 0; i < tip.length; i++) g.text(font, tip[i], x + 5, y + 5 + i * 11, TEXT);
         }
 
@@ -2107,7 +2123,7 @@ public class TryCore implements ClientModInitializer {
                     for (int x = 0; x < rows[y].length(); x++) {
                         if (rows[y].charAt(x) == '#') {
                             g.fill(left + x * 2, top + y * 2, left + x * 2 + 2, top + y * 2 + 2,
-                                    color == 0 ? ACCENT : color);
+                                    color == 0 ? ICON : color);
                         }
                     }
                 }
@@ -2771,8 +2787,11 @@ public class TryCore implements ClientModInitializer {
         g.pose().pushMatrix();
         g.pose().translate(cx, cy);
         g.pose().scale(scale, scale);
-        g.blit(RenderPipelines.GUI_TEXTURED, introTexture(name), -w / 2, -h / 2, 0f, 0f, w, h, w, h,
-                withAlpha(0xFFFFFF, (int) (255 * Math.min(1, alpha))));
+        int opacity = (int) (255 * Math.min(1, alpha));
+        g.blit(RenderPipelines.GUI_TEXTURED, introTexture(name + "_c"), -w / 2, -h / 2, 0f, 0f, w, h, w, h,
+                withAlpha(Extras.accent() & 0xFFFFFF, opacity));
+        g.blit(RenderPipelines.GUI_TEXTURED, introTexture(name + "_w"), -w / 2, -h / 2, 0f, 0f, w, h, w, h,
+                withAlpha(0xFFFFFF, opacity));
         g.pose().popMatrix();
     }
 
@@ -2834,7 +2853,10 @@ public class TryCore implements ClientModInitializer {
                     int x = start + i * step;
                     if (x < 0 || x + step > w) continue;
                     float strength = 1 - Math.abs(i - slices / 2) / (slices / 2f + 1);
-                    g.blit(RenderPipelines.GUI_TEXTURED, introTexture("shine"), -w / 2 + x, -h / 2 + y0,
+                    g.blit(RenderPipelines.GUI_TEXTURED, introTexture("shine_c"), -w / 2 + x, -h / 2 + y0,
+                            x, y0, step, y1 - y0, w, h,
+                            withAlpha(Extras.accent() & 0xFFFFFF, (int) (150 * strength * out)));
+                    g.blit(RenderPipelines.GUI_TEXTURED, introTexture("shine_w"), -w / 2 + x, -h / 2 + y0,
                             x, y0, step, y1 - y0, w, h, withAlpha(0xFFFFFF, (int) (150 * strength * out)));
                 }
             }
@@ -2855,8 +2877,8 @@ public class TryCore implements ClientModInitializer {
         }
         int line = (int) (46 * ease(phase(time, 2.0f, 2.8f)));
         int left = (int) (cx - total / 2f) - 8, right = (int) (cx + total / 2f) + 8;
-        g.fill(left - line, y + 3, left, y + 4, withAlpha(0x2E86FF, (int) (255 * hello)));
-        g.fill(right, y + 3, right + line, y + 4, withAlpha(0x2E86FF, (int) (255 * hello)));
+        g.fill(left - line, y + 3, left, y + 4, withAlpha(Extras.accent() & 0xFFFFFF, (int) (255 * hello)));
+        g.fill(right, y + 3, right + line, y + 4, withAlpha(Extras.accent() & 0xFFFFFF, (int) (255 * hello)));
     }
 
     private static void drawHud(GuiGraphicsExtractor g) {
@@ -3353,7 +3375,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.27.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.28.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3414,7 +3436,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.27.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.28.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {

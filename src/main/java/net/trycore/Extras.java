@@ -43,25 +43,20 @@ final class Extras {
         return TryCore.t(de, en);
     }
 
-    // ---------- Farbthemen ----------
-
-    record Theme(String de, String en, int accent, int selected) {}
-
-    static final Theme[] THEMES = {
-            new Theme("Lila", "Purple", 0xFF9B5CF0, 0xFF2E1A52),
-            new Theme("Blau", "Blue", 0xFF2E86FF, 0xFF10294F),
-            new Theme("Türkis", "Teal", 0xFF22C7C7, 0xFF0C3A3A),
-            new Theme("Grün", "Green", 0xFF35C46A, 0xFF123A22),
-            new Theme("Orange", "Orange", 0xFFFF8A2A, 0xFF4A2A0E),
-            new Theme("Rot", "Red", 0xFFE5484D, 0xFF48171A),
-            new Theme("Pink", "Pink", 0xFFE255C8, 0xFF461A3E)};
-
-    static Theme theme() {
-        return THEMES[Math.floorMod(TryCore.settings.theme, THEMES.length)];
-    }
+    // ---------- Eigene Farbe ----------
 
     static int accent() {
-        return theme().accent();
+        return 0xFF000000 | TryCore.settings.accent;
+    }
+
+    /** Mischt die Farbe in einen Grundton. Die Deckkraft kommt vom Grundton. */
+    static int mix(int base, int color, float part) {
+        int out = base & 0xFF000000;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            int a = base >> shift & 0xFF, b = color >> shift & 0xFF;
+            out |= Math.round(a + (b - a) * part) << shift;
+        }
+        return out;
     }
 
     // ---------- Chat: Verlauf, Namens-Alarm, Verkäufe ----------
