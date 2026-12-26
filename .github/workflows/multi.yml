@@ -1,0 +1,29 @@
+name: look
+on: { push: { branches: [multi] } }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '9.8.0' }
+      - run: |
+          gradle build -q -Pminecraft_version=26.3 -Pfabric_api_version=0.170.0+26.3 || true
+          gradle build -q -Pminecraft_version=26.4.1 -Pfabric_api_version=0.170.1+26.4.1 || true
+          for mc in 26.2 26.3 26.4.1; do
+            echo "=================== $mc"
+            jar=$(find ~/.gradle/caches/fabric-loom/$mc -name 'minecraft-client*.jar' | head -1)
+            api=$(find ~/.gradle/caches ~/.gradle/loom-cache . -name '*.jar' -path '*fabric-rendering-v1*' 2>/dev/null | grep "$mc" | head -1)
+            echo "$jar $api"
+            unzip -l $jar | grep -oE 'net/minecraft/\S*(RenderPipelines|HudElement|SoundEventListener|BlendFunction)\S*\.class'
+            unzip -l $jar | grep -oE '\S*RenderPipelines\S*'
+            javap -cp $jar net.minecraft.client.sounds.SoundEventListener net.minecraft.network.chat.FormattedText 'net.minecraft.network.chat.FormattedText$StyledContentConsumer' net.minecraft.client.input.MouseButtonEvent
+            javap -cp $jar net.minecraft.client.gui.GuiGraphicsExtractor | grep -E ' blit'
+            cp="$jar:$(find ~/.gradle -name '*.jar' | grep -E 'fabric-(rendering|screen|item)' | grep "$mc" | tr '\n' ':')"
+            find ~/.gradle . -name '*.jar' 2>/dev/null | grep -E 'fabric-(rendering-v1|screen-api)' | head
+            javap -cp "$cp" net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry \
+              'net.fabricmc.fabric.api.client.screen.v1.ScreenEvents$BeforeExtract' 'net.fabricmc.fabric.api.client.screen.v1.ScreenEvents$AfterExtract' \
+              'net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents$AllowMouseClick' net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
+          done
