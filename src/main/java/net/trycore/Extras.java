@@ -103,7 +103,7 @@ final class Extras {
     private static final Pattern BOUGHT = Pattern.compile("^\\W*SMP » Du hast .+? für " + SUM + " gekauft");
     private static final Pattern SOLD = Pattern.compile("^\\W*SMP » Du hast .+? für " + SUM + " verkauft");
     private static final Pattern ORDER = Pattern.compile(
-            "^\\W*(?:\\w+ » )?Du hast [\\d.,]+x .+? geliefert und " + SUM + " erhalten");
+            "^\\W*(?:\\w+ » )?Du hast ([\\d.,]+)x (.+?) geliefert und " + SUM + " erhalten");
     private static final Pattern TRANSFER = Pattern.compile("^\\W*Geld » " + SUM);
     private static final Pattern CLAIM = Pattern.compile("^\\W*Claim » Chunk gekauft für " + SUM);
     private static final Pattern FEE = Pattern.compile("^\\W*Bank » Tagesgebühr " + SUM);
@@ -114,10 +114,30 @@ final class Extras {
         double value;
         if ((value = amount(SOLD, line)) != 0) book("+sell", value);
         else if ((value = amount(BOUGHT, line)) != 0) book("-shop", value);
-        else if ((value = amount(ORDER, line)) != 0) book("+order", value);
+        else if (delivery(line)) return;
         else if ((value = amount(TRANSFER, line)) != 0) book(value < 0 ? "-pay" : "+pay", value);
         else if ((value = amount(CLAIM, line)) != 0) book("-claim", value);
         else if ((value = amount(FEE, line)) != 0) book("-fee", value);
+    }
+
+    record Delivery(long time, String item, long amount, double money) {}
+
+    private static boolean delivery(String line) {
+        Matcher m = ORDER.matcher(line);
+        if (!m.find()) return false;
+        long count = (long) number(m.group(1));
+        double value = number(m.group(3).replace("-", ""));
+        String unit = m.group(4) == null ? "" : m.group(4).toLowerCase(Locale.ROOT);
+        if (unit.equals("k")) value *= 1_000;
+        if (unit.equals("m")) value *= 1_000_000;
+        var list = TryCore.settings.orders;
+        list.add(new Delivery(System.currentTimeMillis(), m.group(2).strip(), count, value));
+        long oldest = System.currentTimeMillis() - 31L * 24 * 3_600_000;
+        list.removeIf(entry -> entry.time() < oldest);
+        while (list.size() > 2000) list.removeFirst();
+        Away.order(count, value);
+        book("+order", value);
+        return true;
     }
 
     /** Betrag mit Vorzeichen, 0 wenn die Zeile nicht passt. */
@@ -137,6 +157,7 @@ final class Extras {
     }
 
     private static void book(String kind, double value) {
+        Away.booked(kind, Math.abs(value));
         var days = TryCore.settings.stats;
         days.computeIfAbsent(today().toString(), d -> new HashMap<>()).merge(kind, Math.abs(value), Double::sum);
         // Älter als 31 Tage wird gelöscht
@@ -257,6 +278,7 @@ final class Extras {
             if (w.length() >= 2 && text.contains(w)) hit = true;
         }
         if (!hit) return;
+        Away.request(plain);
         alarmUntil = System.currentTimeMillis() + 3000;
         player.playSound(SoundEvents.NOTE_BLOCK_BELL.value(), 1f, 1.6f);
     }
@@ -681,7 +703,8 @@ final class Extras {
 
     /** Notizen, Schnellbefehle und Verkaufszahlen bleiben privat und werden nie übernommen. */
     private static final List<String> PRIVATE_KEYS =
-            List.of("notes", "commands", "salesDay", "salesMoney", "salesItems", "stats", "ignored");
+            List.of("notes", "commands", "salesDay", "salesMoney", "salesItems", "stats", "ignored",
+                    "orders");
 
     static void exportSettings() {
         JsonObject json = new Gson().toJsonTree(TryCore.settings).getAsJsonObject();

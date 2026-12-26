@@ -70,6 +70,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -116,6 +117,8 @@ public class TryCore implements ClientModInitializer {
             boolean msg = onTryCity() && readServerMsg(plain);
             if (msg && !msgOwn && Extras.isIgnored(msgName)) return false;
             Extras.chat(plain, msg);
+            if (msg && !msgOwn) Away.message(msgName, plain);
+            if (onTryCity() && TPA_TO_ME.matcher(plain).find()) Away.request(plain);
             // Ton bei neuer MSG oder TPA-Anfrage
             if (settings.msgSound && onTryCity() && ((msg && !msgOwn) || TPA_TO_ME.matcher(plain).find())) {
                 LocalPlayer me = Minecraft.getInstance().player;
@@ -137,6 +140,8 @@ public class TryCore implements ClientModInitializer {
         });
         PURPLE = Extras.accent();
         ClientTickEvents.END_CLIENT_TICK.register(Extras::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(Away::tick);
+        ClientSendMessageEvents.ALLOW_COMMAND.register(Away::allowCommand);
         ClientTickEvents.END_CLIENT_TICK.register(client -> PURPLE = Extras.accent());
         HudElementRegistry.replaceElement(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.CROSSHAIR,
                 original -> (graphics, delta) -> {
@@ -163,6 +168,7 @@ public class TryCore implements ClientModInitializer {
                 (graphics, delta) -> {
                     drawHud(graphics);
                     Extras.hud(graphics);
+                    Away.hud(graphics);
                     drawIntro(graphics);
                     // Beim Verschieben zeichnet das Menü den Chat selbst
                     if (!(currentScreen() instanceof ChatMoveScreen)) drawPrivateChat(graphics, false);
@@ -1500,6 +1506,12 @@ public class TryCore implements ClientModInitializer {
         int accent = 0x2E86FF;
         boolean sold24 = true;
         boolean toolWarn = true;
+        boolean welcome = true;
+        int awayMinutes = 5;
+        boolean payConfirm = true;
+        int payLimit = 500_000;
+        boolean updateHint = true;
+        List<Extras.Delivery> orders = new ArrayList<>();
         String ignored = "";
         Map<String, Map<String, Double>> stats = new HashMap<>();
         boolean nameAlarm = true;
@@ -1665,6 +1677,8 @@ public class TryCore implements ClientModInitializer {
                 case 4 -> general(g);
                 case 5 -> extras(g);
                 case 6 -> statistics(g);
+                case 7 -> orders(g);
+                case 8 -> comeback(g);
                 default -> prices(g);
             }
             g.pose().popMatrix();
@@ -1685,20 +1699,20 @@ public class TryCore implements ClientModInitializer {
             g.fill(50, 1, 51, PH - 1, EDGE);
 
             logo(g, 5, 5, 0.26f);
-            Icon[] icons = {TAG, DOLLAR, SHIELD, BUBBLE, GEAR, BOLT, BARS};
+            Icon[] icons = {TAG, DOLLAR, SHIELD, BUBBLE, GEAR, BOLT, BARS, CRATE, HOUSE};
             String[] tabs = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General"),
-                    "Extras", t("Statistik", "Statistics")};
+                    "Extras", t("Statistik", "Statistics"), "Orders", t("Willkommen zurück", "Welcome back")};
             for (int i = 0; i < tabs.length; i++) {
-                int y = 46 + i * 40;
-                boolean active = settingsTab == i, hover = over(9, y, 32, 32);
+                int y = 43 + i * 33;
+                boolean active = settingsTab == i, hover = over(9, y, 32, 30);
                 if (active) {
-                    round(g, 7, y - 2, 36, 36, ACCENT & 0x40FFFFFF);
-                    round(g, 9, y, 32, 32, ACCENT);
+                    round(g, 7, y - 2, 36, 34, ACCENT & 0x40FFFFFF);
+                    round(g, 9, y, 32, 30, ACCENT);
                 } else if (hover) {
-                    round(g, 9, y, 32, 32, ROW);
+                    round(g, 9, y, 32, 30, ROW);
                 }
                 ICON = active ? 0xFFFFFFFF : hover ? ACCENT : DIM;
-                icons[i].draw(g, 25, y + 16);
+                icons[i].draw(g, 25, y + 15);
                 if (hover) tip = new String[]{tabs[i]};
                 if (hover && clicked) {
                     settingsTab = i;
@@ -1822,6 +1836,26 @@ public class TryCore implements ClientModInitializer {
             if (btn(g, t("Auf 0", "Reset"), t("Zahlen von heute löschen", "Clear today's numbers"))) {
                 settings.salesMoney = 0;
                 settings.salesItems = 0;
+                settings.save();
+            }
+            end(g);
+            row(g, 3, WARNING, t("Zahl-Bestätigung", "Pay confirm"), t("Bei großen /pay", "For big /pay"),
+                    t("Ab diesem Betrag musst du /pay", "From this amount on you have"),
+                    t("zweimal abschicken.", "to send /pay twice."));
+            if (sw(g, settings.payConfirm)) {
+                settings.payConfirm = !settings.payConfirm;
+                settings.save();
+            }
+            String limit = settings.payLimit >= 1_000_000 ? settings.payLimit / 1_000_000 + "m"
+                    : settings.payLimit / 1000 + "k";
+            if (btn(g, t("ab ", "from ") + limit, t("Klick zum Ändern", "Click to change"))) {
+                settings.payLimit = switch (settings.payLimit) {
+                    case 100_000 -> 250_000;
+                    case 250_000 -> 500_000;
+                    case 500_000 -> 1_000_000;
+                    case 1_000_000 -> 5_000_000;
+                    default -> 100_000;
+                };
                 settings.save();
             }
             end(g);
@@ -1997,6 +2031,16 @@ public class TryCore implements ClientModInitializer {
             if (btn(g, "Import", null)) Extras.importSettings();
             if (btn(g, "Export", null)) Extras.exportSettings();
             end(g);
+            row(g, 4, BELL, t("Update-Hinweis", "Update notice"),
+                    Away.newest.isEmpty() ? "Version " + Away.VERSION
+                            : t("Neu: ", "New: ") + Away.newest,
+                    t("Sagt beim Joinen Bescheid, wenn es", "Tells you on join when there is"),
+                    t("eine neue TryCore-Version gibt.", "a new TryCore version."));
+            if (sw(g, settings.updateHint)) {
+                settings.updateHint = !settings.updateHint;
+                settings.save();
+            }
+            end(g);
         }
 
         // ---------- Kategorie Extras ----------
@@ -2135,6 +2179,116 @@ public class TryCore implements ClientModInitializer {
             g.text(font, value, MX + MW - 8 - font.width(value), y, color);
         }
 
+        // ---------- Kategorie Orders ----------
+
+        private int orderPage;
+
+        private void orders(GuiGraphicsExtractor g) {
+            int[] ranges = {1, 7, 30};
+            String[] names = {t("Heute", "Today"), t("7 Tage", "7 days"), t("30 Tage", "30 days")};
+            for (int i = 0; i < 3; i++) {
+                int x = MX + i * 62;
+                boolean hover = over(x, 34, 58, 16);
+                round(g, x, 34, 58, 16, statDays == ranges[i] ? ACCENT : hover ? BUTTON : ROW);
+                g.text(font, names[i], x + 29 - font.width(names[i]) / 2, 38, TEXT);
+                if (hover && clicked) {
+                    statDays = ranges[i];
+                    orderPage = 0;
+                }
+            }
+            long from = Extras.today().minusDays(statDays - 1).atStartOfDay(ZoneId.of("Europe/Berlin"))
+                    .toInstant().toEpochMilli();
+            Map<String, double[]> items = new HashMap<>();   // Name -> Anzahl, Geld
+            long count = 0;
+            double earned = 0;
+            for (Extras.Delivery delivery : settings.orders) {
+                if (delivery.time() < from) continue;
+                double[] sum = items.computeIfAbsent(delivery.item(), name -> new double[2]);
+                sum[0] += delivery.amount();
+                sum[1] += delivery.money();
+                count += delivery.amount();
+                earned += delivery.money();
+            }
+            card(g, MX, t("Abgegeben", "Delivered"), String.format(locale(), "%,d", count), TEXT);
+            card(g, MX + 106, t("Bekommen", "Received"), money(earned), 0xFF55E07A);
+            card(g, MX + 212, t("Sorten", "Item types"), String.valueOf(items.size()), TEXT);
+
+            List<Map.Entry<String, double[]>> sorted = new ArrayList<>(items.entrySet());
+            sorted.sort((a, b) -> Double.compare(b.getValue()[1], a.getValue()[1]));
+            int perPage = 15, pages = Math.max(1, (sorted.size() + perPage - 1) / perPage);
+            orderPage = Math.min(orderPage, pages - 1);
+            round(g, MX, 96, MW, 222, ROW);
+            if (sorted.isEmpty()) {
+                g.text(font, t("Noch nichts abgegeben.", "Nothing delivered yet."), MX + 8, 104, DIM);
+            }
+            for (int i = 0; i < perPage && orderPage * perPage + i < sorted.size(); i++) {
+                var entry = sorted.get(orderPage * perPage + i);
+                int y = 101 + i * 14;
+                String value = money(entry.getValue()[1]);
+                String amount = String.format(locale(), "%,.0fx ", entry.getValue()[0]);
+                g.text(font, font.plainSubstrByWidth(amount + entry.getKey(), MW - 24 - font.width(value)),
+                        MX + 8, y, TEXT);
+                g.text(font, value, MX + MW - 8 - font.width(value), y, 0xFF55E07A);
+            }
+
+            if (pages > 1) {
+                if (pageButton(g, MX, "<")) orderPage = Math.max(0, orderPage - 1);
+                g.text(font, (orderPage + 1) + "/" + pages, MX + 24, 330, DIM);
+                if (pageButton(g, MX + 50, ">")) orderPage = Math.min(pages - 1, orderPage + 1);
+            }
+            boolean hover = over(MX + MW - 60, 326, 60, 16);
+            round(g, MX + MW - 60, 326, 60, 16, hover ? 0xFF8A2A30 : BUTTON);
+            String label = System.currentTimeMillis() < confirmUntil ? t("Sicher?", "Sure?") : t("Löschen", "Clear");
+            g.text(font, label, MX + MW - 30 - font.width(label) / 2, 330, TEXT);
+            if (hover && clicked) {
+                if (System.currentTimeMillis() < confirmUntil) {
+                    settings.orders.clear();
+                    settings.save();
+                    confirmUntil = 0;
+                } else {
+                    confirmUntil = System.currentTimeMillis() + 3000;
+                }
+            }
+        }
+
+        private boolean pageButton(GuiGraphicsExtractor g, int x, String label) {
+            boolean hover = over(x, 326, 18, 16);
+            round(g, x, 326, 18, 16, hover ? ACCENT : BUTTON);
+            g.text(font, label, x + 9 - font.width(label) / 2, 330, TEXT);
+            return hover && clicked;
+        }
+
+        // ---------- Kategorie Willkommen zurück ----------
+
+        private void comeback(GuiGraphicsExtractor g) {
+            row(g, 0, HOUSE, t("Bericht", "Report"), t("Nach dem AFK-Stehen", "After being AFK"),
+                    t("Zeigt Geld, Nachrichten, TPAs,", "Shows money, messages, TPAs,"),
+                    t("Orders und volles Inventar.", "orders and a full inventory."));
+            if (sw(g, settings.welcome)) {
+                settings.welcome = !settings.welcome;
+                settings.save();
+            }
+            end(g);
+            row(g, 1, CLOCK, t("AFK ab", "AFK after"), t("Ohne Maus und Tasten", "No mouse or keys"),
+                    t("So lange ohne Eingabe gilt als weg.", "This long without input means away."));
+            if (btn(g, settings.awayMinutes + " min", t("Klick zum Ändern", "Click to change"))) {
+                settings.awayMinutes = switch (settings.awayMinutes) {
+                    case 2 -> 5;
+                    case 5 -> 10;
+                    case 10 -> 30;
+                    default -> 2;
+                };
+                settings.save();
+            }
+            end(g);
+            row(g, 2, ENVELOPE, t("Letzter Bericht", "Last report"),
+                    Away.hasReport() ? t("Mit allen Nachrichten", "With all messages")
+                            : t("Noch keiner", "None yet"),
+                    t("Alles nochmal in Ruhe lesen.", "Read everything again."));
+            if (btn(g, t("Ansehen", "View"), null)) later(() -> openScreen(new Away.ReportScreen()));
+            end(g);
+        }
+
         // ---------- Bausteine ----------
 
         private boolean over(int x, int y, int w, int h) {
@@ -2266,6 +2420,24 @@ public class TryCore implements ClientModInitializer {
                 }
             };
         }
+
+        private static final Icon CRATE = pix(0,
+                "############",
+                "#....##....#",
+                "############",
+                "#....##....#",
+                "#..........#",
+                "#..........#",
+                "############");
+
+        private static final Icon HOUSE = pix(0,
+                ".....##.....",
+                "...######...",
+                ".##########.",
+                "############",
+                ".##......##.",
+                ".##..##..##.",
+                ".##..##..##.");
 
         private static final Icon GEAR = pix(0,
                 "....##....",
@@ -3511,7 +3683,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.29.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.30.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3572,7 +3744,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.29.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.30.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
