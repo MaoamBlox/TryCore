@@ -1197,7 +1197,7 @@ public class TryCore implements ClientModInitializer {
                 }
             }
             // Vorschau
-            box(g, 366, 240, 194, 54, 0xFF6E8FB8, 0xFF5A2A78);
+            PopScreen.box(g, 366, 240, 194, 54, 0xFF6E8FB8, 0xFF5A2A78);
             Extras.crosshair(g, 463, 267, 3);
         }
     }
