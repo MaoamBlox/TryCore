@@ -87,7 +87,7 @@ public class TryCore implements ClientModInitializer {
                 Identifier.fromNamespaceAndPath("trycore", "trycore"));
 
         KeyMapping open = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("key.trycore.messages", InputConstants.KEY_G, category));
+                new KeyMapping("key.trycore.messages", Keys.code("KEY_G"), category));
 
         settings = Settings.load();
         // 162 ist auf deutschen Tastaturen die Taste < neben Y
@@ -184,7 +184,7 @@ public class TryCore implements ClientModInitializer {
             if (screen instanceof AbstractContainerScreen<?> inventory) guardInventory(inventory);
             if (screen instanceof ChatScreen) {
                 ScreenMouseEvents.allowMouseClick(screen).register((s, event) ->
-                        !(event.button() == InputConstants.MOUSE_BUTTON_LEFT && clickPrivate(event.x(), event.y())));
+                        !(event.button() == Keys.LEFT && clickPrivate(event.x(), event.y())));
             }
             Compat.beforeExtract(screen, () -> hovered = null);
             Compat.afterExtract(screen, (s, graphics, mouseX, mouseY) -> {
@@ -365,12 +365,19 @@ public class TryCore implements ClientModInitializer {
         return Keys.down(key);
     }
 
-    /** Das Feld ist in Minecraft geschützt, deshalb per Reflection. */
+    /** Das Feld ist in Minecraft geschützt, deshalb per Reflection. Ab 26.4 gibt es stattdessen ein Slot-Widget. */
     private static Slot hoveredSlot(AbstractContainerScreen<?> screen) {
         try {
-            Field field = AbstractContainerScreen.class.getDeclaredField("hoveredSlot");
-            field.setAccessible(true);
-            return (Slot) field.get(screen);
+            try {
+                Field field = AbstractContainerScreen.class.getDeclaredField("hoveredSlot");
+                field.setAccessible(true);
+                return (Slot) field.get(screen);
+            } catch (NoSuchFieldException newer) {
+                var getter = AbstractContainerScreen.class.getDeclaredMethod("getHoveredSlot");
+                getter.setAccessible(true);
+                Object widget = getter.invoke(screen);
+                return widget == null ? null : (Slot) widget.getClass().getMethod("slot").invoke(widget);
+            }
         } catch (ReflectiveOperationException e) {
             System.err.println("[TryCore] hoveredSlot nicht gefunden: " + e.getMessage());
             return null;
@@ -574,30 +581,29 @@ public class TryCore implements ClientModInitializer {
             super(Component.literal(t("TryCore Pop-Effekte", "TryCore Pop Effects")));
         }
 
-        private static final int[] HEX_KEYS = {
-                InputConstants.KEY_0, InputConstants.KEY_1, InputConstants.KEY_2, InputConstants.KEY_3,
-                InputConstants.KEY_4, InputConstants.KEY_5, InputConstants.KEY_6, InputConstants.KEY_7,
-                InputConstants.KEY_8, InputConstants.KEY_9, InputConstants.KEY_A, InputConstants.KEY_B,
-                InputConstants.KEY_C, InputConstants.KEY_D, InputConstants.KEY_E, InputConstants.KEY_F,
-                InputConstants.KEY_NUMPAD0, InputConstants.KEY_NUMPAD1, InputConstants.KEY_NUMPAD2,
-                InputConstants.KEY_NUMPAD3, InputConstants.KEY_NUMPAD4, InputConstants.KEY_NUMPAD5,
-                InputConstants.KEY_NUMPAD6, InputConstants.KEY_NUMPAD7, InputConstants.KEY_NUMPAD8,
-                InputConstants.KEY_NUMPAD9};
+        private static final int[] HEX_KEYS = java.util.stream.Stream.of(
+                "KEY_0", "KEY_1", "KEY_2", "KEY_3", "KEY_4",
+                "KEY_5", "KEY_6", "KEY_7", "KEY_8", "KEY_9",
+                "KEY_A", "KEY_B", "KEY_C", "KEY_D", "KEY_E",
+                "KEY_F", "KEY_NUMPAD0", "KEY_NUMPAD1", "KEY_NUMPAD2", "KEY_NUMPAD3",
+                "KEY_NUMPAD4", "KEY_NUMPAD5", "KEY_NUMPAD6", "KEY_NUMPAD7", "KEY_NUMPAD8",
+                "KEY_NUMPAD9")
+                .mapToInt(Keys::code).toArray();
 
         @Override
         public boolean keyPressed(KeyEvent event) {
             if (editing < 0) {
-                if (picking >= 0 && InputConstants.getKey(event).getValue() == InputConstants.KEY_ESCAPE) {          // Esc schließt nur die Farbauswahl
+                if (picking >= 0 && InputConstants.getKey(event).getValue() == Keys.ESCAPE) {          // Esc schließt nur die Farbauswahl
                     picking = -1;
                     return true;
                 }
                 return super.keyPressed(event);
             }
             int key = InputConstants.getKey(event).getValue();
-            if (key == InputConstants.KEY_ESCAPE || key == InputConstants.KEY_RETURN
-                    || key == InputConstants.KEY_NUMPADENTER) {          // Esc oder Enter
+            if (key == Keys.ESCAPE || key == Keys.RETURN
+                    || key == Keys.NUMPAD_ENTER) {          // Esc oder Enter
                 editing = -1;
-            } else if (key == InputConstants.KEY_BACKSPACE && !typed.isEmpty()) {           // Löschen
+            } else if (key == Keys.BACKSPACE && !typed.isEmpty()) {           // Löschen
                 typed = typed.substring(0, typed.length() - 1);
             } else {
                 char c = 0;

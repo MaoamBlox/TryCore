@@ -216,7 +216,7 @@ final class Away {
 
     static final String VERSION = FabricLoader.getInstance().getModContainer("trycore")
             .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("0");
-    private static final Pattern JAR = Pattern.compile("^TryCore-(\\d+(?:\\.\\d+)*)(?:-mc[\\d.]+)?\\.jar$");
+    private static final Pattern JAR = Pattern.compile("^TryCore-(\\d+(?:\\.\\d+)*)(?:-mc[\\d.-]+)?\\.jar$");
     static volatile String newest = "";
     private static boolean asked, told;
 

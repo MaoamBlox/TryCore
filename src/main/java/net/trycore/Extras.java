@@ -620,8 +620,8 @@ final class Extras {
             if (waiting < 0) return super.keyPressed(event);
             int key = InputConstants.getKey(event).getValue();
             // Esc bricht ab, Entf und Rücktaste löschen die Taste
-            if (key == InputConstants.KEY_DELETE || key == InputConstants.KEY_BACKSPACE) command(waiting).key = -1;
-            else if (key != InputConstants.KEY_ESCAPE) command(waiting).key = key;
+            if (key == Keys.DELETE || key == Keys.BACKSPACE) command(waiting).key = -1;
+            else if (key != Keys.ESCAPE) command(waiting).key = key;
             held[waiting] = true;
             waiting = -1;
             rebuildWidgets();
