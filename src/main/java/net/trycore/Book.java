@@ -178,9 +178,9 @@ final class Book {
                 "size:0", t("Klick: wieder 100 %", "Click: back to 100 %"));
         int x = button(RX + CW, rowY(0) + 5, "+", "size:+", t("Größer", "Larger"));
         button(x - 3, rowY(0) + 5, "-", "size:-", t("Kleiner", "Smaller"));
-        row(RX, 1, "compass_00", t("Position", "Position"), t("Fenster ziehen", "Drag window"),
+        row(RX, 1, "compass_00", t("Position", "Position"), t("Fenster", "Window"),
                 "movePrice", t("Wohin das Preisfenster soll.", "Where the price window goes."));
-        x = button(RX + CW, rowY(1) + 5, t("Ziehen", "Drag"), "movePrice", t("Fenster verschieben", "Move it"));
+        x = button(RX + CW, rowY(1) + 5, t("Verschieben", "Move"), "movePrice", t("Fenster verschieben", "Move it"));
         button(x - 3, rowY(1) + 5, t("Links", "Left"), "priceLeft", t("Wieder nach links", "Back to the left"));
 
         panel(RX, PY + 128, 100, t("Preisverlauf", "Price history"), true);
@@ -234,10 +234,10 @@ final class Book {
         seal(LX, 1, d.alarms);
         gear(LX, 1, "openAlarms");
         tag(LX, 1, t("Preisalarm", "Price alert"), "!", 0xFFB0302A);
-        row(LX, 2, "name_tag", t("Verkaufs-Tracker", "Sales tracker"), t("Heute mit /sell", "Today with /sell"),
+        row(LX, 2, "name_tag", "Tracker", t("Heute mit /sell", "Today with /sell"),
                 "tracker", t("Zeigt, was du heute verkauft hast.", "Shows what you sold today."));
         seal(LX, 2, d.tracker);
-        button(LX + CW - 18, rowY(2) + 5, t("Ziehen", "Drag"), "moveTracker", t("Tracker verschieben", "Move it"));
+        button(LX + CW - 18, rowY(2) + 5, t("Verschieben", "Move"), "moveTracker", t("Tracker verschieben", "Move it"));
         row(LX, 3, "diamond", t("Zahl-Bestätigung", "Pay confirm"), t("Bei großen /pay", "For big /pay"),
                 "payLimit", t("Ab diesem Betrag /pay zweimal.", "From this amount send /pay twice."),
                 t("Klick zum Ändern.", "Click to change."));
@@ -282,7 +282,7 @@ final class Book {
 
     private void pvp() {
         banners(t("Kampf", "Combat"), "diamond_sword", t("Schutz", "Safety"), "diamond_chestplate");
-        big("totem_of_undying", RC - 48, PY + 70, 26);
+        big("golden_apple", RC - 48, PY + 70, 26);
         big("diamond_sword", LC - 48, PY + 80, 24);
         String mode = t("PvP-Modus", "PvP mode"), lock = t("Totem-Sperre", "Totem lock"),
                 count = t("Totem-Zähler", "Totem count"), ring = t("Kreis & Totems", "Ring & totems"),
@@ -391,9 +391,9 @@ final class Book {
         row(LX, 0, "writable_book", t("Privater Chat", "Private chat"), t("MSG und TPA extra", "MSG and TPA apart"),
                 "chatSplit", t("Sie verschwinden aus dem normalen Chat.", "They leave the normal chat."));
         seal(LX, 0, d.chatSplit);
-        row(LX, 1, "compass_00", t("Größe & Ort", "Size & place"), t("Chat: ", "Chat: ") + d.chatSize + " %",
+        row(LX, 1, "compass_00", t("Platz", "Place"), d.chatSize + " %",
                 "moveChat", t("Größe und Platz vom extra Chat.", "Size and place of the chat."));
-        int x = button(LX + CW, rowY(1) + 5, t("Ziehen", "Drag"), "moveChat", t("Verschieben", "Move"));
+        int x = button(LX + CW, rowY(1) + 5, t("Verschieben", "Move"), "moveChat", t("Verschieben", "Move"));
         x = button(x - 2, rowY(1) + 5, "+", "chat:+", t("Größer", "Larger"));
         button(x - 2, rowY(1) + 5, "-", "chat:-", t("Kleiner", "Smaller"));
         row(LX, 2, "clock_00", t("Zeitstempel", "Timestamps"), t("Uhrzeit anzeigen", "Show the time"),
@@ -735,7 +735,10 @@ final class Book {
     }
 
     private void item(String name, int x, int y) {
-        if (name != null) c.texture("item/" + name, x, y, 16, 16, -1);
+        if (name == null) return;
+        // Das Totem als echtes Item: die reine Bilddatei zeigt bei manchen Texturenpaketen mehrere übereinander
+        if (name.equals("totem_of_undying")) c.item(name, x, y);
+        else c.texture("item/" + name, x, y, 16, 16, -1);
     }
 
     private void big(String name, int x, int y, int alpha) {
@@ -814,8 +817,9 @@ final class Book {
     /** Platz, den die Knöpfe rechts neben der Beschreibung brauchen. */
     private int subLimit(String id) {
         return switch (id) {
-            case "moveChat", "share" -> 88;
-            case "movePrice" -> 82;
+            case "moveChat" -> 116;
+            case "share" -> 88;
+            case "movePrice" -> 118;
             case "openColour" -> 66;
             case "openMessages", "openSearch", "openNotes", "openCommands", "openIgnore", "openReport",
                     "tracker" -> 62;
