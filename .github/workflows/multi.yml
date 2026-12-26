@@ -6,7 +6,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { mc: '26.4', api: '' }
+          - { mc: '26.3', api: '0.170.0+26.3' }
           - { mc: '26.4.1', api: '0.170.1+26.4.1' }
     runs-on: ubuntu-latest
     steps:
@@ -19,5 +19,9 @@ jobs:
           v="${{ matrix.api }}"
           test -n "$v" || v=$(curl -sf https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml | grep -oE "<version>[^<]*\+${{ matrix.mc }}</version>" | sed -E 's/<[^>]+>//g' | sort -V | tail -1)
           echo "api=$v"
-          gradle build -Pminecraft_version=${{ matrix.mc }} -Pfabric_api_version=$v 2>&1 | grep -E -A6 'error:|wrong|BUILD' | sed "s#$PWD/##"
+          gradle build -q -Pminecraft_version=${{ matrix.mc }} -Pfabric_api_version=$v >/dev/null 2>&1
+          jar=$(find ~/.gradle/caches/fabric-loom/${{ matrix.mc }} -name 'minecraft-client*.jar' | head -1)
+          for c in net.minecraft.client.gui.screens.inventory.AbstractContainerScreen net.minecraft.client.gui.Gui net.minecraft.client.model.HumanoidModel; do
+            javap -p -cp $jar $c | grep -E ' hoveredSlot| screen\(\)| setScreen\(| setupAnim\(' | sed "s/^/R $c /"
+          done
           true
