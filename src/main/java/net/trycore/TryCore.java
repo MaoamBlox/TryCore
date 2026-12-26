@@ -2301,7 +2301,11 @@ public class TryCore implements ClientModInitializer {
     }
 
     /** Position eines gezeichneten Knopfs im extra Chat. */
-    private record Hit(float x, float y, float w, float h, String command, String reply) {}
+    private record Hit(float x, float y, float w, float h, String command, String reply, boolean card) {
+        Hit(float x, float y, float w, float h, String command, String reply) {
+            this(x, y, w, h, command, reply, false);
+        }
+    }
 
     private static final List<Hit> hits = new ArrayList<>();
 
@@ -2331,7 +2335,7 @@ public class TryCore implements ClientModInitializer {
                 if (hit.reply() == null) {
                     player.connection.sendCommand(hit.command());
                     // Beantwortet: die Karte verschwindet
-                    if (hit.command().matches("(?i)(tpaccept|tpdeny|tpyes|tpno).*")) {
+                    if (hit.card()) {
                         tpaHandled = System.currentTimeMillis();
                     }
                 }
@@ -2386,7 +2390,8 @@ public class TryCore implements ClientModInitializer {
     private static long tpaHandled;
     private static final Pattern TPA_FROM = Pattern.compile("([.*]?\\w{1,16}) hat dir eine TPA");
     private static final Pattern TPA_DONE =
-            Pattern.compile("angenommen|abgelehnt|abgelaufen|accepted|denied|expired", Pattern.CASE_INSENSITIVE);
+            Pattern.compile(
+            "angenommen|abgelehnt|abgelaufen|keine offene|accepted|denied|expired", Pattern.CASE_INSENSITIVE);
     private static final Pattern SECONDS = Pattern.compile("(\\d{1,3})\\s?s\\b");
     private static final int CHAT_WIDTH = 220;
 
@@ -2394,17 +2399,22 @@ public class TryCore implements ClientModInitializer {
         return text.getString().replaceAll("§.|[\\uE000-\\uF8FF]", "");
     }
 
+    private static Action find(Line line, boolean deny) {
+        for (Action action : actions(line.text())) {
+            String word = (action.command() + " " + action.label().getString()).toLowerCase(Locale.ROOT);
+            boolean no = word.matches("(?s).*(deny|tpno|ablehn|cancel|decline).*");
+            boolean yes = !no && word.matches("(?s).*(accept|tpyes|herholen|annehmen).*");
+            if (deny ? no : yes) return action;
+        }
+        return null;
+    }
+
     /** Die neueste noch offene TPA-Anfrage, sonst null. */
     private static Request openRequest(long now) {
         for (int i = privateLines.size() - 1; i >= 0; i--) {
             Line line = privateLines.get(i);
             if (now - line.time() > 180_000 || line.time() <= tpaHandled) break;
-            Action accept = null, deny = null;
-            for (Action action : actions(line.text())) {
-                String word = (action.command() + " " + action.label().getString()).toLowerCase(Locale.ROOT);
-                if (word.matches("(?s).*(deny|tpno|ablehn|cancel|decline).*")) deny = action;
-                else if (word.matches("(?s).*(accept|tpyes|herholen|annehmen).*")) accept = action;
-            }
+            Action accept = find(line, false), deny = find(line, true);
             // Eine spätere Meldung "angenommen/abgelehnt/abgelaufen" beendet die Anfrage
             if (accept == null) {
                 if (line.reply() == null && TPA_DONE.matcher(plain(line.text())).find()) return null;
@@ -2453,7 +2463,7 @@ public class TryCore implements ClientModInitializer {
         } else if (actions(line.text()).isEmpty() && plain(line.text()).contains("TPA")) {
             badge = "TPA";
             color = 0xFF2F6FB5;
-            String body = plain(line.text()).replaceFirst("^.{0,12}»\\s*", "")
+            String body = plain(line.text()).strip().replaceFirst("^.{0,12}»\\s*", "")
                     .replace("angenommen", "§aangenommen§f").replace("abgelehnt", "§cabgelehnt§f");
             text = Component.literal("§f" + body);
         }
@@ -2462,9 +2472,15 @@ public class TryCore implements ClientModInitializer {
         if (badge != null) textX += font.width(badge) + 9;
         boolean first = true;
         for (FormattedCharSequence part : font.split(text, CHAT_WIDTH - textX - 2)) {
+            if (blank(part)) continue;
             rows.add(new Row(first ? clock : null, first ? badge : null, color, textX, part, line.reply()));
             first = false;
         }
+    }
+
+    private static boolean blank(FormattedCharSequence row) {
+        return row.accept((index, style, codepoint) ->
+                Character.isWhitespace(codepoint) || codepoint >= 0xE000 && codepoint <= 0xF8FF);
     }
 
     /** Fläche mit abgerundeten Ecken. */
@@ -2534,9 +2550,10 @@ public class TryCore implements ClientModInitializer {
                 : openRequest(now);
         List<Row> rows = new ArrayList<>();
         for (Line line : privateLines) {
-            if (!open && now - line.time() > 60_000) continue;
-            // Was schon in der Karte steht, nicht nochmal als Zeile
-            if (request != null && (line == request.buttons() || line == request.notice())) continue;
+            // Ohne offenen Chat verschwinden Nachrichten nach 10 Sekunden; die TPA-Karte bleibt
+            if (!open && now - line.time() > 10_000) continue;
+            // Die Anfrage mit den Server-Knöpfen zeigt nur die Karte, auch nachdem sie vorbei ist
+            if (find(line, false) != null || request != null && line == request.notice()) continue;
             addRows(font, line, rows);
         }
         if (preview && rows.isEmpty()) {
@@ -2587,19 +2604,19 @@ public class TryCore implements ClientModInitializer {
 
             int buttonY = rowY + 36;
             int buttonW = request.deny() == null ? width - 8 : (width - 12) / 2;
-            tpaButton(g, font, 4, buttonY, buttonW, request.accept().label().getString().replaceAll("§.|[\\[\\]]", ""),
+            tpaButton(g, font, 4, buttonY, buttonW, t("Herholen", "Accept"),
                     0xFF14532D, 0xFF2F9D62, 0xFF7FE0AB, new ItemStack(Items.EMERALD));
             if (request.deny() != null) {
                 tpaButton(g, font, 8 + buttonW, buttonY, buttonW,
-                        request.deny().label().getString().replaceAll("§.|[\\[\\]]", ""),
+                        t("Ablehnen", "Deny"),
                         0xFF4A0C0C, 0xFFB13A3A, 0xFFEE8A80, new ItemStack(Items.REDSTONE));
             }
             if (open && !preview) {
                 hits.add(new Hit(x + 4 * scale, y + buttonY * scale, buttonW * scale, 19 * scale,
-                        request.accept().command(), null));
+                        request.accept().command(), null, true));
                 if (request.deny() != null) {
                     hits.add(new Hit(x + (8 + buttonW) * scale, y + buttonY * scale, buttonW * scale, 19 * scale,
-                            request.deny().command(), null));
+                            request.deny().command(), null, true));
                 }
             }
             rowY += 60;
@@ -3375,7 +3392,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.38.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.38.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3436,7 +3453,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.38.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.38.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
