@@ -429,7 +429,7 @@ public class TryCore implements ClientModInitializer {
                     popped = player;
                 }
             }
-            if (popped != null && popped != client.player && settings.ringMode == 2) addRing(popped.position());
+            if (popped != null && popped != client.player && settings.ringMode != 0) addRing(popped.position());
             if (popped == null || (popped == client.player && !settings.popSelf)) continue;
             if (settings.popChams) spawnChams(client, popped.position(), popped.yBodyRot);
         }
@@ -440,23 +440,16 @@ public class TryCore implements ClientModInitializer {
     private record Ring(Vec3 center, long start, int style) {}
 
     private static final List<Ring> rings = new ArrayList<>();
-    private static final java.util.Set<java.util.UUID> dead = new java.util.HashSet<>();
 
     private static void addRing(Vec3 center) {
         rings.add(new Ring(center, System.currentTimeMillis(), settings.ringStyle()));
     }
 
-    /** Erkennt Tode anderer Spieler und zeichnet die Kreise, die gerade laufen. */
+    /** Zeichnet die Kreise, die gerade laufen. */
     private static void ringTick(Minecraft client) {
         if (client.level == null || client.player == null) {
             rings.clear();
-            dead.clear();
             return;
-        }
-        for (Player player : client.level.players()) {
-            if (player == client.player) continue;
-            if (!player.isDeadOrDying()) dead.remove(player.getUUID());
-            else if (dead.add(player.getUUID()) && settings.ringMode == 1) addRing(player.position());
         }
         if (rings.isEmpty()) return;
         long now = System.currentTimeMillis();
@@ -1109,11 +1102,11 @@ public class TryCore implements ClientModInitializer {
             g.fill(8, 21, 332, 22, PopScreen.EDGE);
 
             g.text(font, t("Kreis anzeigen", "Show ring"), 12, 30, 0xFFD8D3E0);
-            String[] modes = {t("Aus", "Off"), t("Bei Tod", "On death"), t("Bei Totem-Pop", "On totem pop")};
-            int[] xs = {104, 149, 226}, ws = {42, 74, 100};
-            for (int i = 0; i < 3; i++) {
-                if (button(g, modes[i], xs[i], 26, ws[i], settings.ringMode == i, Extras.accent())) {
-                    settings.ringMode = i;
+            String[] modes = {t("Aus", "Off"), t("Bei Totem-Pop", "On totem pop")};
+            int[] xs = {104, 149}, ws = {42, 100};
+            for (int i = 0; i < 2; i++) {
+                if (button(g, modes[i], xs[i], 26, ws[i], (settings.ringMode != 0) == (i == 1), Extras.accent())) {
+                    settings.ringMode = i * 2;
                     settings.save();
                 }
             }
@@ -1613,7 +1606,7 @@ public class TryCore implements ClientModInitializer {
         int popColor2 = 0x7DF0C6;
         int popAmount = 100;
         boolean popChams = true;
-        int ringMode = 0;          // 0 aus, 1 bei Tod, 2 bei Totem-Pop
+        int ringMode = 0;          // 0 aus, sonst bei Totem-Pop
         int ringColor = 0x6FA8FF;
         double ringSize = 4;
         double ringSeconds = 1.5;
@@ -3202,7 +3195,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.37.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.37.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3263,7 +3256,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.37.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.37.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
