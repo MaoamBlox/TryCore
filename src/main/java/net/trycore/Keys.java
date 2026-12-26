@@ -31,6 +31,9 @@ final class Keys {
         }
     }
 
+    /** Die Taste "<" (Standard für die Einstellungen), dafür gibt es keinen Namen in Minecraft. */
+    static final int ANGLE = SDL ? 100 : 162;
+
     static final int LEFT = code("MOUSE_BUTTON_LEFT");
     static final int ESCAPE = code("KEY_ESCAPE");
     static final int RETURN = code("KEY_RETURN");

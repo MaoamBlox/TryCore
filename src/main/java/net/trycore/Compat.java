@@ -16,7 +16,7 @@ import java.lang.reflect.Method;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/** Stellen, die sich zwischen den Minecraft-Versionen unterscheiden (bis 26.3). */
+/** Stellen, die sich zwischen den Minecraft-Versionen unterscheiden. */
 final class Compat {
     private Compat() {}
 

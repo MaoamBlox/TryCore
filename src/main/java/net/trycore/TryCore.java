@@ -92,7 +92,7 @@ public class TryCore implements ClientModInitializer {
         settings = Settings.load();
         // 162 ist auf deutschen Tastaturen die Taste < neben Y
         menuKey = KeyMappingHelper.registerKeyMapping(
-                new KeyMapping("key.trycore.settings", 162, category));
+                new KeyMapping("key.trycore.settings", Keys.ANGLE, category));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (menuKey.consumeClick()) {
@@ -365,19 +365,12 @@ public class TryCore implements ClientModInitializer {
         return Keys.down(key);
     }
 
-    /** Das Feld ist in Minecraft geschützt, deshalb per Reflection. Ab 26.4 gibt es stattdessen ein Slot-Widget. */
+    /** Das Feld ist in Minecraft geschützt, deshalb per Reflection. */
     private static Slot hoveredSlot(AbstractContainerScreen<?> screen) {
         try {
-            try {
-                Field field = AbstractContainerScreen.class.getDeclaredField("hoveredSlot");
-                field.setAccessible(true);
-                return (Slot) field.get(screen);
-            } catch (NoSuchFieldException newer) {
-                var getter = AbstractContainerScreen.class.getDeclaredMethod("getHoveredSlot");
-                getter.setAccessible(true);
-                Object widget = getter.invoke(screen);
-                return widget == null ? null : (Slot) widget.getClass().getMethod("slot").invoke(widget);
-            }
+            Field field = AbstractContainerScreen.class.getDeclaredField("hoveredSlot");
+            field.setAccessible(true);
+            return (Slot) field.get(screen);
         } catch (ReflectiveOperationException e) {
             System.err.println("[TryCore] hoveredSlot nicht gefunden: " + e.getMessage());
             return null;

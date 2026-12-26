@@ -2,11 +2,8 @@ plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.7'
 }
 version = '0.33.0'
-// Eine Datei für 26.1.2 bis 26.3 (gebaut mit 26.2), ab 26.4 eine eigene, weil dort anders gezeichnet wird
-def newer = !(minecraft_version.startsWith('26.1') || minecraft_version.startsWith('26.2') || minecraft_version.startsWith('26.3'))
-sourceSets.main.java.srcDir(newer ? 'src/v264/java' : 'src/pre264/java')
-def family = newer ? '26.4' : '26.1.2-26.3'
-def range = newer ? '~26.4' : '>=26.1.2 <26.4'
+// Eine Datei für 26.1.2 bis 26.3 (gebaut mit 26.2)
+def family = '26.1.2-26.3'
 base { archivesName = 'TryCore' }
 group = 'net.trycore'
 
@@ -18,8 +15,7 @@ dependencies {
 tasks.named('jar') { archiveVersion = "${project.version}-mc${family}" }
 processResources {
     inputs.property 'version', version
-    inputs.property 'mc', range
-    filesMatching('fabric.mod.json') { expand 'version': version, 'mc': range }
+    filesMatching('fabric.mod.json') { expand 'version': version }
 }
 tasks.withType(JavaCompile).configureEach {
     options.release = 25

@@ -1,7 +1,8 @@
 name: look
 on: { push: { branches: [multi] } }
 jobs:
-  look:
+  gegenprobe:
+    # Die alte Datei (nur 26.2) muss bei 26.3 durchfallen, sonst prüft LinkCheck nichts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -10,9 +11,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '9.8.0' }
       - run: |
-          for mc in 26.2 26.3; do
-            api=$(curl -sf https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml | grep -oE "<version>[^<]*\+$mc</version>" | sed -E 's/<[^>]+>//g' | sort -V | tail -1)
-            gradle build -q -Pminecraft_version=$mc -Pfabric_api_version=$api >/dev/null 2>&1 || true
-            cp=$(gradle -q printClasspath -Pminecraft_version=$mc -Pfabric_api_version=$api | grep '^CP=' | cut -c4-)
-            javap -cp "$cp" -constants com.mojang.blaze3d.platform.InputConstants | grep -E 'KEY_(G|A|RSHIFT|LSHIFT|ESCAPE|DELETE|GRAVE|COMMA|PERIOD) |WORLD|NONUS|LESS|MOUSE_BUTTON_LEFT' | sed "s/^/R $mc /"
-          done
+          cp_of() {
+            api=$(curl -sf https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml | grep -oE "<version>[^<]*\+$1</version>" | sed -E 's/<[^>]+>//g' | sort -V | tail -1)
+            gradle build -q -Pminecraft_version=$1 -Pfabric_api_version=$api >/dev/null 2>&1 || true
+            gradle -q printClasspath -Pminecraft_version=$1 -Pfabric_api_version=$api | grep '^CP=' | cut -c4-
+          }
+          git fetch -q origin builds && git show FETCH_HEAD:TryCore-0.32.0.jar > /tmp/old.jar
+          base=$(cp_of 26.2); new=$(cp_of 26.3)
+          echo "R Teile: $(echo $base | tr ':' '\n' | wc -l) $(echo $new | tr ':' '\n' | wc -l)"
+          java tools/LinkCheck.java /tmp/old.jar "$base" "$new" | sed 's/^/R /' || true
