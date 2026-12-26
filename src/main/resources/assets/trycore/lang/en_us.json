@@ -1,5 +1,7 @@
 {
   "key.category.trycore.trycore": "TryCore",
   "key.trycore.settings": "TryCore: Settings",
-  "key.trycore.messages": "TryCore: Open messages"
+  "key.trycore.messages": "TryCore: Open messages",
+  "key.trycore.watch": "TryCore: Stopwatch start/stop",
+  "key.trycore.watch_reset": "TryCore: Stopwatch reset"
 }

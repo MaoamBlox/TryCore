@@ -1,5 +1,7 @@
 {
   "key.category.trycore.trycore": "TryCore",
   "key.trycore.settings": "TryCore: Einstellungen",
-  "key.trycore.messages": "TryCore: Nachrichten öffnen"
+  "key.trycore.messages": "TryCore: Nachrichten öffnen",
+  "key.trycore.watch": "TryCore: Stoppuhr Start/Stopp",
+  "key.trycore.watch_reset": "TryCore: Stoppuhr auf 0"
 }

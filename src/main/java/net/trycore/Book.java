@@ -54,6 +54,11 @@ final class Book {
         double health = 1;
         // Chat
         boolean chatSplit, timestamps, msgSound, quickReply;
+        double watchSec;
+        String watchTime = "00:00", watchTenth = ",0", timerText = "", watchTone = "", watchKeys = "";
+        boolean watchRunning, watchSound, calcButton;
+        int watchSize = 100, calcSize = 100;
+        String calcTop = "", calcResult = "0";
         int chatSize = 100;
         String tone = "", clock = "19:48";
         List<String> privateLines = new ArrayList<>();
@@ -95,9 +100,9 @@ final class Book {
             CREAM = 0xFFFBEECB, SAND = 0xFFF0D9A0, GOOD = 0xFF8FF5B8, BAD = 0xFFFF8A7A, GOLD = 0xFFE6BD55,
             WINE = 0xFF4A1822, DARKGREEN = 0xFF2F7D4F, BROWN = 0xFF8A6420, TAG = 0xFFFFF6DC;
     private static final String[] TAB_ICONS = {"name_tag", "emerald", "diamond_sword", "writable_book", "comparator",
-            "nether_star", "filled_map", "bundle", "oak_door"};
+            "nether_star", "filled_map", "bundle", "oak_door", "clock_00", "calc"};
     private static final int[] TAB_COLOURS = {0xFF7D8F5A, 0xFF3F7D63, 0xFF9C2F2A, 0xFF4A6A8F, 0xFF7A6A55,
-            0xFF6E5187, 0xFFB08A3E, 0xFF8C5A36, 0xFF5D6B6B};
+            0xFF6E5187, 0xFFB08A3E, 0xFF8C5A36, 0xFF5D6B6B, 0xFF8A5E2C, 0xFF2F6E68};
 
     private final Canvas c;
     private final Data d;
@@ -129,6 +134,8 @@ final class Book {
             case 6 -> statistics();
             case 7 -> orders();
             case 8 -> comeback();
+            case 9 -> watch();
+            case 10 -> calc();
             default -> prices();
         }
         center(LC, PY + PH - 13, String.valueOf(d.tab * 2 + 1), SOFT);
@@ -143,18 +150,20 @@ final class Book {
 
     private void tabs() {
         String[] names = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General"),
-                "Extras", t("Statistik", "Statistics"), "Orders", t("Willkommen zurück", "Welcome back")};
+                "Extras", t("Statistik", "Statistics"), "Orders", t("Willkommen zurück", "Welcome back"),
+                t("Stoppuhr", "Stopwatch"), t("Rechner", "Calculator")};
         for (int i = 0; i < names.length; i++) {
-            int y = BY + 16 + i * 30, w = i == d.tab ? 34 : 24, x = BX + BW;
-            boolean hover = over(x, y, w, 26, "tab:" + i, names[i]);
+            int y = BY + 16 + i * 27, w = i == d.tab ? 34 : 24, x = BX + BW;
+            boolean hover = over(x, y, w, 24, "tab:" + i, names[i]);
             if (hover && i != d.tab) w = 28;
-            fill(x, y + 2, w - 2, 26, 0x6E000000);
-            fill(x, y, w - 3, 26, TAB_COLOURS[i]);
-            fill(x + w - 3, y + 1, 1, 24, TAB_COLOURS[i]);
-            fill(x + w - 2, y + 2, 1, 22, TAB_COLOURS[i]);
-            fill(x + w - 1, y + 3, 1, 20, TAB_COLOURS[i]);
+            fill(x, y + 2, w - 2, 23, 0x6E000000);
+            fill(x, y, w - 3, 23, TAB_COLOURS[i]);
+            fill(x + w - 3, y + 1, 1, 21, TAB_COLOURS[i]);
+            fill(x + w - 2, y + 2, 1, 19, TAB_COLOURS[i]);
+            fill(x + w - 1, y + 3, 1, 17, TAB_COLOURS[i]);
             fill(x, y + 1, w - 4, 1, 0x50FFFFFF);
-            item(TAB_ICONS[i], x + w - 22, y + 5);
+            if (TAB_ICONS[i].equals("calc")) calcIcon(x + w - 23, y);
+            else item(TAB_ICONS[i], x + w - 22, y + 4);
         }
     }
 
@@ -675,6 +684,178 @@ final class Book {
         flower("poppy", "clock_00");
     }
 
+    private void watch() {
+        banners(t("Stoppuhr", "Stopwatch"), "clock_00", t("Einstellen", "Settings"), "comparator");
+        int mid = LX + CW / 2;
+        panel(LX, PY + 54, 158, t("Deine Uhr", "Your watch"), true);
+        dial(mid, PY + 125, 44, d.watchSec);
+        huge(mid, PY + 180, d.watchTime + d.watchTenth, CREAM, 0xFF2A0C14);
+        for (int k = 0; k < 4; k++) { disc(LX + 14, PY + 80 + k * 30, 2, GOLD); disc(LX + CW - 14, PY + 80 + k * 30, 2, GOLD); }
+        button(LX + 92, PY + 219, d.watchRunning ? t("  Stopp  ", "  Stop  ") : "  Start  ", "watchStart", null);
+        button(LX + CW - 34, PY + 219, t("  Auf 0  ", "  Reset  "), "watchReset", null);
+        sticky(LC - 22, PY + 246, t("Bleibt da, auch", "Stays, even"), t("wenn das Buch zu ist!", "with the book closed!"));
+        stamp(LX + 150, PY + 268, "TRYCITY");
+
+        row(RX, 0, "clock_00", t("Timer-Zeit", "Timer"), d.timerText, "watchTimer",
+                t("Aus: Stoppuhr zählt hoch.", "Off: stopwatch counts up."),
+                t("Sonst zählt der Timer runter.", "Otherwise the timer counts down."));
+        int x = button(RX + CW, rowY(0) + 5, "+", "timer:+", t("Länger", "Longer"));
+        button(x - 2, rowY(0) + 5, "-", "timer:-", t("Kürzer", "Shorter"));
+        row(RX, 1, "painting", t("Größe", "Size"), d.watchSize + " %", "watchSize");
+        x = button(RX + CW, rowY(1) + 5, "+", "watch:+", t("Größer", "Larger"));
+        button(x - 2, rowY(1) + 5, "-", "watch:-", t("Kleiner", "Smaller"));
+        row(RX, 2, "compass_00", t("Platz", "Place"), t("Überall", "Anywhere"), "moveWatch");
+        button(RX + CW, rowY(2) + 5, t("Verschieben", "Move"), "moveWatch", null);
+        row(RX, 3, "bell", t("Ton", "Sound"), d.watchTone, "watchTone",
+                t("Ton, wenn der Timer um ist.", "Sound when the timer ends."),
+                t("Zahnrad: nächster Ton", "Cog: next sound"));
+        gear(RX, 3, "watchTone");
+        seal(RX, 3, d.watchSound, "watchSound");
+        row(RX, 4, "feather", t("Tasten", "Keys"), d.watchKeys, "watchKeys",
+                t("Start/Stopp und Auf 0", "Start/stop and reset"));
+        button(RX + CW, rowY(4) + 5, t("Ändern", "Edit"), "watchKeys", null);
+        for (int k = 0; k < 4; k++) dots(RX + 32, rowY(k) + 29, CW - 32);
+
+        hud(RX + 36, PY + 232, t("Stoppuhr", "Stopwatch"), "02:47", ",3", .78, false);
+        flower("cornflower", "clock_00");
+    }
+
+    /** Der Rechner, 198 x 220. Wird im Buch und im Inventar benutzt. */
+    void calculator(int x, int y, String top, String result) {
+        panel(x, y, 220, t("TryCore Rechner", "TryCore Calculator"), true);
+        cut(x + 9, y + 15, CW - 18, 36, 0xFF8A5E1C, 3);
+        cut(x + 11, y + 17, CW - 22, 32, 0xFFFFF4D8, 2);
+        while (c.width(top) > CW - 34) top = top.substring(1);
+        textRight(top, x + CW - 18, y + 21, SOFT);
+        c.push(x + CW - 18 - (c.width(result) - 1) * 1.5f, y + 33, 0, 1.5f);
+        c.text(result, 0, 0, INK);
+        c.pop();
+        item("emerald", x + 14, y + 28);
+        String[] keys = {"C", "(", ")", "/", "7", "8", "9", "x", "4", "5", "6", "-", "1", "2", "3", "+",
+                "0", ",", "k", "="};
+        for (int i = 0; i < 20; i++) {
+            int bx = x + 11 + (i % 4) * 46, by = y + 58 + (i / 4) * 31;
+            boolean hover = over(bx, by, 38, 25, "calc:" + keys[i], (String[]) null);
+            boolean op = i % 4 == 3 || i < 3;
+            int rim = i == 19 ? 0xFF14693A : op ? 0xFF4E1420 : BROWN;
+            int face = i == 19 ? (hover ? 0xFF46C47C : 0xFF2FA862) : op ? (hover ? 0xFFB8505C : 0xFF9C3440)
+                    : (hover ? 0xFFFFE08A : GOLD);
+            cut(bx, by + 2, 38, 25, 0x70000000, 6);
+            cut(bx, by, 38, 25, rim, 6);
+            cut(bx + 1, by + 1, 36, 22, face, 5);
+            fill(bx + 8, by + 3, 22, 1, i == 19 ? 0xFF8FF5B8 : op ? 0xFFD06A72 : 0xFFFFF0B0);
+            center(bx + 19, by + 9, keys[i], op || i == 19 ? CREAM : INK);
+        }
+    }
+
+    private void calc() {
+        banners(t("Rechner", "Calculator"), "comparator", t("So geht's", "How to"), "writable_book");
+        calculator(LX, PY + 52, d.calcTop, d.calcResult);
+
+        row(RX, 0, "comparator", t("Rechner", "Calculator"), t("Knopf im Inventar", "Inventory button"),
+                "calcButton");
+        seal(RX, 0, d.calcButton);
+        row(RX, 1, "painting", t("Größe", "Size"), d.calcSize + " %", "calcSize");
+        int x = button(RX + CW, rowY(1) + 5, "+", "calcSize:+", t("Größer", "Larger"));
+        button(x - 2, rowY(1) + 5, "-", "calcSize:-", t("Kleiner", "Smaller"));
+        row(RX, 2, "compass_00", t("Platz", "Place"), t("Überall", "Anywhere"), "moveCalc");
+        button(RX + CW, rowY(2) + 5, t("Verschieben", "Move"), "moveCalc", null);
+        for (int i = 0; i < 2; i++) dots(RX + 32, rowY(i) + 29, CW - 32);
+
+        panel(RX, PY + 164, 70, t("Im Inventar", "In inventory"), true);
+        String[] things = {"diamond", "gunpowder", "bone", "ender_pearl", "string", "gold_ingot"};
+        for (int i = 0; i < 12; i++) {
+            int sx = RX + 14 + (i % 6) * 22, sy = PY + 185 + (i / 6) * 22;
+            cut(sx, sy, 20, 20, 0xFF8A5E1C, 2);
+            cut(sx + 1, sy + 1, 18, 18, 0xFFF3E2B4, 2);
+            if (i < 6) item(things[i], sx + 2, sy + 2);
+        }
+        int kx = RX + CW - 37, ky = PY + 194;
+        oval(kx + 9, ky + 11, 17, 18, 0xFFFF6A5A);
+        calcIcon(kx, ky);
+        sticky(RC - 24, PY + 244, t("    k = Tausend    ", "    k = thousand    "),
+                t("    m = Million    ", "    m = million    "));
+        stamp(RX + 136, PY + 262, t("NEU", "NEW"));
+        flower("cornflower", "emerald");
+    }
+
+    private void disc(int cx, int cy, int r, int colour) {
+        for (int y = -r; y <= r; y++) { int w = (int) Math.sqrt(r * r + r - y * y); fill(cx - w, cy + y, 2 * w + 1, 1, colour); }
+    }
+
+    private void dial(int cx, int cy, int r, double sec) {
+        fill(cx - 3, cy - r - 7, 7, 8, 0xFFB8862B); cut(cx - 7, cy - r - 11, 15, 6, GOLD, 2);
+        disc(cx + 1, cy + 2, r, 0x50000000);
+        disc(cx, cy, r, 0xFF8A5E1C); disc(cx, cy, r - 1, GOLD); disc(cx - 1, cy - 1, r - 3, 0xFFFFF0B0); disc(cx, cy, r - 4, 0xFFB8862B);
+        disc(cx, cy, r - 5, 0xFFFFF7DE);
+        for (int k = 0; k < 60; k++) {
+            double a = Math.PI * 2 * k / 60; int in = k % 5 == 0 ? r - 11 : r - 8;
+            line(cx + (int) Math.round(Math.sin(a) * in), cy - (int) Math.round(Math.cos(a) * in),
+                 cx + (int) Math.round(Math.sin(a) * (r - 7)), cy - (int) Math.round(Math.cos(a) * (r - 7)), k % 5 == 0 ? 0xFF6E2430 : 0xFFC9AE84, 1);
+        }
+        double a = Math.PI * 2 * sec / 60;
+        line(cx, cy, cx + (int) Math.round(Math.sin(a) * (r - 13)), cy - (int) Math.round(Math.cos(a) * (r - 13)), 0xFFB03038, 2);
+        line(cx, cy, cx - (int) Math.round(Math.sin(a) * 9), cy + (int) Math.round(Math.cos(a) * 9), 0xFFB03038, 2);
+        disc(cx, cy, 3, 0xFF5E1822); disc(cx, cy, 1, GOLD);
+    }
+
+    private void huge(int cx, int y, String s, int colour, int shadow) {
+        c.push(cx - (c.width(s) - 1), y, 0, 2); c.text(s, 1, 1, shadow); c.text(s, 0, 0, colour); c.pop();
+    }
+
+    void hud(int x, int y, String label, String time, String tenth, double part, boolean alarm) {
+        int w = 128;
+        // Ledereinband mit Goldnaht wie beim Buch
+        cut(x + 2, y + 10, w, 42, 0x60000000, 4);
+        cut(x, y + 7, w, 42, 0xFF2A0C14, 4); cut(x + 1, y + 8, w - 2, 40, alarm ? 0xFFB02A34 : 0xFF5E1822, 3);
+        for (int k = 6; k < w - 6; k += 5) { fill(x + k, y + 10, 3, 1, GOLD); fill(x + k, y + 45, 3, 1, GOLD); }
+        for (int k = 14; k < 42; k += 5) { fill(x + 3, y + k, 1, 3, GOLD); fill(x + w - 4, y + k, 1, 3, GOLD); }
+        // Pergamentseite
+        cut(x + 5, y + 12, w - 10, 32, 0xFFD6C095, 2); cut(x + 6, y + 13, w - 12, 30, 0xFFF8EBCB, 2);
+        for (int sx = 0; sx < 2; sx++) for (int sy = 0; sy < 2; sy++) {
+            int px = sx == 0 ? x : x + w - 9, py = sy == 0 ? y + 7 : y + 40;
+            fill(px, sy == 0 ? py : py + 6, 9, 3, 0xFF8A5E1C); fill(sx == 0 ? px : px + 6, py, 3, 9, 0xFF8A5E1C);
+            fill(px + (sx == 0 ? 1 : 0), sy == 0 ? py + 1 : py + 7, 8, 1, GOLD); fill(sx == 0 ? px + 1 : px + 7, py + (sy == 0 ? 1 : 0), 1, 8, GOLD);
+        }
+        // Symbol-Kästchen wie in den Zeilen im Menü
+        int ix = x + 10, iy = y + 17;
+        cut(ix, iy + 1, 22, 22, 0xFFD6C095, 4); cut(ix, iy, 22, 22, BROWN, 4); cut(ix + 1, iy + 1, 20, 20, GOLD, 3);
+        cut(ix + 3, iy + 3, 16, 16, 0xFFF3E2B4, 2); fill(ix + 4, iy + 1, 14, 1, 0xFFFFF0B0);
+        item("clock_00", ix + 3, iy + 3);
+        // Zeit in Tinte
+        c.push(x + 38, y + 21, 0, 2); c.text(time, 1, 1, 0xFFD6C095); c.text(time, 0, 0, alarm ? 0xFFB02A34 : INK); c.pop();
+        text(tenth, x + 39 + (c.width(time) - 1) * 2, y + 28, SOFT);
+        // Fortschritt als goldener Balken
+        fill(x + 38, y + 38, 78, 3, 0xFF8A5E1C); fill(x + 39, y + 39, 76, 1, 0xFFE9D6A6);
+        fill(x + 39, y + 39, (int) Math.round(76 * part), 1, alarm ? 0xFFB02A34 : 0xFF1F9D55);
+        // Schleife oben mit Namen, wie die Überschriften im Buch
+        int half = Math.max(30, c.width(label) / 2 + 9), cx = x + w / 2;
+        for (int side = -1; side <= 1; side += 2) for (int r = 0; r < 11; r++) {
+            int notch = 5 - Math.abs(r - 5), e = cx + side * half, to = e + side * (10 - notch);
+            fill(Math.min(e, to), y + 4 + r, Math.abs(to - e) + 1, 1, 0xFF5E1822);
+        }
+        fill(cx - half, y, half * 2 + 1, 13, 0xFF8C2A35); fill(cx - half, y, half * 2 + 1, 1, 0xFFB4505A);
+        fill(cx - half, y + 1, half * 2 + 1, 1, GOLD); fill(cx - half, y + 11, half * 2 + 1, 1, GOLD);
+        center(cx, y + 3, label, CREAM);
+        // Smaragd wie bei den Schaltern
+        diamond(x + w - 4, y + 9, 6, 0xFFB8862B); diamond(x + w - 4, y + 9, 5, 0xFFF0D27A); diamond(x + w - 4, y + 9, 3, alarm ? 0xFFFF5A4A : 0xFF1F9D55);
+        fill(x + w - 5, y + 7, 1, 1, 0xFFFFFFFF);
+        c.texture("block/poppy", x - 7, y + 34, 18, 18, -1);
+    }
+
+    /** Das Zeichen für den Rechner: ein kleiner Taschenrechner, 18 x 22. */
+    void calcIcon(int x, int y) {
+        cut(x + 1, y + 2, 18, 22, 0x60000000, 3);
+        cut(x, y, 18, 22, 0xFF5A3A10, 3); cut(x + 1, y + 1, 16, 20, GOLD, 2); fill(x + 3, y + 2, 12, 1, 0xFFFFF0B0);
+        fill(x + 2, y + 3, 14, 17, 0xFF5E1822);
+        fill(x + 3, y + 4, 12, 5, 0xFF1C2B1E); fill(x + 4, y + 5, 10, 3, 0xFF2F4A33);
+        for (int k = 0; k < 3; k++) fill(x + 7 + k * 3, y + 5, 2, 3, 0xFF8FF5B8);
+        for (int r = 0; r < 3; r++) for (int k = 0; k < 4; k++) {
+            int col = r == 2 && k == 3 ? 0xFF4FD98A : k == 3 ? 0xFFFF7A6A : 0xFFFFF4D8;
+            fill(x + 3 + k * 3, y + 10 + r * 3, 2, 2, col);
+        }
+    }
+
     // ---------- Bausteine ----------
 
     private boolean over(int x, int y, int w, int h, String id, String... help) {
@@ -818,6 +999,9 @@ final class Book {
     private int subLimit(String id) {
         return switch (id) {
             case "moveChat" -> 116;
+            case "moveWatch", "moveCalc" -> 80;
+            case "watchKeys" -> 46;
+            case "watchTimer", "watchSize", "calcSize", "watchTone" -> 40;
             case "share" -> 88;
             case "movePrice" -> 118;
             case "openColour" -> 66;

@@ -90,6 +90,7 @@ public class TryCore implements ClientModInitializer {
         KeyMapping open = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.trycore.messages", Keys.code("KEY_G"), category));
 
+        Watch.keys(category);
         settings = Settings.load();
         // Tastencodes sind ab 26.3 andere: Schnellbefehl-Tasten aus der anderen Version leeren
         if (settings.sdlKeys != Keys.SDL) {
@@ -147,6 +148,7 @@ public class TryCore implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(Today::tick);
         ClientTickEvents.END_CLIENT_TICK.register(Away::tick);
         ClientTickEvents.END_CLIENT_TICK.register(Sold::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(Watch::tick);
         ClientSendMessageEvents.ALLOW_COMMAND.register(Away::allowCommand);
         ClientTickEvents.END_CLIENT_TICK.register(client -> PURPLE = Extras.accent());
         Compat.crosshair(graphics -> {
@@ -172,6 +174,7 @@ public class TryCore implements ClientModInitializer {
                     drawHud(graphics);
                     Extras.hud(graphics);
                     Away.hud(graphics);
+                    Watch.hud(graphics);
                     drawIntro(graphics);
                     // Beim Verschieben zeichnet das Menü den Chat selbst
                     if (!(currentScreen() instanceof ChatMoveScreen)) drawPrivateChat(graphics, false);
@@ -189,7 +192,10 @@ public class TryCore implements ClientModInitializer {
         });
 
         ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
-            if (screen instanceof AbstractContainerScreen<?> inventory) guardInventory(inventory);
+            if (screen instanceof AbstractContainerScreen<?> inventory) {
+                guardInventory(inventory);
+                Calc.attach(inventory);
+            }
             if (screen instanceof ChatScreen) {
                 ScreenMouseEvents.allowMouseClick(screen).register((s, event) ->
                         !(event.button() == Keys.LEFT && clickPrivate(event.x(), event.y())));
@@ -215,6 +221,18 @@ public class TryCore implements ClientModInitializer {
                 }
                 if (s instanceof Extras.SalesMoveScreen salesMove) {
                     salesMove.draw(graphics, mouseX, mouseY);
+                    return;
+                }
+                if (s instanceof Watch.MoveScreen watchMove) {
+                    watchMove.draw(graphics, mouseX, mouseY);
+                    return;
+                }
+                if (s instanceof Watch.KeyScreen watchKeys) {
+                    watchKeys.draw(graphics);
+                    return;
+                }
+                if (s instanceof Calc.CalcScreen calculator) {
+                    calculator.draw(graphics, mouseX, mouseY);
                     return;
                 }
                 // TryCore-Menü
@@ -1547,6 +1565,16 @@ public class TryCore implements ClientModInitializer {
         boolean inventoryValue = true;
         boolean alarmsOn = true;
         Map<String, Alarm> alarms = new HashMap<>();
+        int timerSeconds = 0;
+        int watchSize = 100;
+        double watchX = -1;
+        double watchY = -1;
+        boolean watchSound = true;
+        int watchTone = 1;
+        boolean calcButton = true;
+        int calcSize = 100;
+        double calcX = -1;
+        double calcY = -1;
         boolean totemCounter = true;
         double totemX = -1;
         double totemY = -1;
@@ -1789,23 +1817,7 @@ public class TryCore implements ClientModInitializer {
 
         @Override
         public void texture(String path, int x, int y, int w, int h, int tint) {
-            Identifier id = Identifier.withDefaultNamespace("textures/" + path + ".png");
-            // Animierte Bilder aus Texturenpaketen stehen untereinander: nur das erste zeigen
-            Compat.blit(g, id, x, y, 0f, 0f, w, h, w, h * frames.computeIfAbsent(id, SettingsScreen::frames), tint);
-        }
-
-        private final Map<Identifier, Integer> frames = new HashMap<>();
-
-        /** Wie viele Bilder untereinander in der Datei stehen. */
-        private static int frames(Identifier id) {
-            var resource = Minecraft.getInstance().getResourceManager().getResource(id);
-            if (resource.isEmpty()) return 1;
-            try (var stream = resource.get().open();
-                 var image = com.mojang.blaze3d.platform.NativeImage.read(stream)) {
-                return Math.max(1, image.getHeight() / image.getWidth());
-            } catch (IOException e) {
-                return 1;
-            }
+            new Paint(g).texture(path, x, y, w, h, tint);
         }
 
         @Override
@@ -1932,6 +1944,10 @@ public class TryCore implements ClientModInitializer {
                 d.health = player.getHealth() / player.getMaxHealth();
                 inventory(d, player);
             }
+            Watch.fill(d);
+            Calc.fill(d);
+            Tone alarm = TONES[Math.floorMod(settings.watchTone, TONES.length)];
+            d.watchTone = t(alarm.de(), alarm.en());
             switch (settingsTab) {
                 case 0 -> chart(d, player);
                 case 1 -> trade(d);
@@ -2119,8 +2135,29 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
                 return;
             }
+            if (id.startsWith("calc:")) {
+                Calc.press(id.substring(5));
+                return;
+            }
             LocalPlayer player = Minecraft.getInstance().player;
             switch (id) {
+                case "watchStart" -> Watch.toggle();
+                case "watchReset" -> Watch.reset();
+                case "timer:+" -> Watch.step(1);
+                case "timer:-" -> Watch.step(-1);
+                case "watch:+" -> settings.watchSize = Math.min(200, settings.watchSize + 10);
+                case "watch:-" -> settings.watchSize = Math.max(50, settings.watchSize - 10);
+                case "moveWatch" -> later(() -> openScreen(new Watch.MoveScreen()));
+                case "watchSound" -> settings.watchSound = !settings.watchSound;
+                case "watchTone" -> {
+                    settings.watchTone = Math.floorMod(settings.watchTone + 1, TONES.length);
+                    if (player != null) playTone(player, settings.watchTone);
+                }
+                case "watchKeys" -> later(() -> openScreen(new Watch.KeyScreen()));
+                case "calcButton" -> settings.calcButton = !settings.calcButton;
+                case "calcSize:+" -> settings.calcSize = Math.min(150, settings.calcSize + 10);
+                case "calcSize:-" -> settings.calcSize = Math.max(60, settings.calcSize - 10);
+                case "moveCalc" -> later(() -> openScreen(new Calc.CalcScreen()));
                 case "close" -> later(this::onClose);
                 case "priceWindow" -> settings.enabled = !settings.enabled;
                 case "sold24" -> settings.sold24 = !settings.sold24;
@@ -2293,7 +2330,11 @@ public class TryCore implements ClientModInitializer {
     }
 
     private static void playTone(LocalPlayer player) {
-        Tone tone = TONES[toneIndex()];
+        playTone(player, toneIndex());
+    }
+
+    static void playTone(LocalPlayer player, int index) {
+        Tone tone = TONES[Math.floorMod(index, TONES.length)];
         player.playSound(tone.sound().get(), 1f, tone.pitch());
     }
 
@@ -3355,7 +3396,7 @@ public class TryCore implements ClientModInitializer {
         }
     }
 
-    private static void openScreen(Screen screen) {
+    static void openScreen(Screen screen) {
         Minecraft client = Minecraft.getInstance();
         try {
             try {
@@ -3440,7 +3481,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.39.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.40.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3501,7 +3542,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.39.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.40.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
