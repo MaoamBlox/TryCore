@@ -1848,9 +1848,11 @@ public class TryCore implements ClientModInitializer {
 
         /** Item nach ID ("minecraft:bone") oder nach dem Namen, den der Server nennt. */
         private static ItemStack find(String name) {
+            // Das Buch nennt Items auch ohne "minecraft:" davor
+            String full = name.matches("[a-z0-9_]+") ? "minecraft:" + name : name;
             for (var item : BuiltInRegistries.ITEM) {
                 String id = BuiltInRegistries.ITEM.getKey(item).toString();
-                if (id.equals(name)) return new ItemStack(item);
+                if (id.equals(full)) return new ItemStack(item);
             }
             for (var item : BuiltInRegistries.ITEM) {
                 ItemStack stack = new ItemStack(item);
@@ -3488,7 +3490,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.41.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.41.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3549,7 +3551,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.41.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.41.1 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
