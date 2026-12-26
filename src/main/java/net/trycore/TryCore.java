@@ -112,7 +112,9 @@ public class TryCore implements ClientModInitializer {
             String plain = message.getString().replaceAll("§.", "");
             msgName = null;
             msgOwn = false;
+            if (onTryCity() && Extras.hidden(plain)) return false;
             boolean msg = onTryCity() && readServerMsg(plain);
+            if (msg && !msgOwn && Extras.isIgnored(msgName)) return false;
             Extras.chat(plain, msg);
             // Ton bei neuer MSG oder TPA-Anfrage
             if (settings.msgSound && onTryCity() && ((msg && !msgOwn) || TPA_TO_ME.matcher(plain).find())) {
@@ -128,7 +130,9 @@ public class TryCore implements ClientModInitializer {
             return true;
         });
         ClientReceiveMessageEvents.ALLOW_CHAT.register((message, signed, sender, params, time) -> {
-            Extras.chat(message.getString().replaceAll("§.", ""), false);
+            String plain = message.getString().replaceAll("§.", "");
+            if (onTryCity() && Extras.hidden(plain)) return false;
+            Extras.chat(plain, false);
             return true;
         });
         PURPLE = Extras.accent();
@@ -1495,6 +1499,9 @@ public class TryCore implements ClientModInitializer {
         boolean msgSound = true;
         int accent = 0x2E86FF;
         boolean sold24 = true;
+        boolean toolWarn = true;
+        String ignored = "";
+        Map<String, Map<String, Double>> stats = new HashMap<>();
         boolean nameAlarm = true;
         String nameWords = "";
         boolean salesTracker = true;
@@ -1599,7 +1606,7 @@ public class TryCore implements ClientModInitializer {
 
     /** Das Menü: links die Kategorien, rechts je Zeile eine Einstellung. */
     private static final class SettingsScreen extends Screen {
-        private static final int PW = 376, PH = 312;
+        private static final int PW = 376, PH = 350;
         private static final int TEXT = 0xFFF0ECF6;
         private static final int MX = 56, MW = 314;                 // rechte Spalte
         private static int ACCENT, BACK, SIDE, ROW, EDGE, DIM, OFF, BUTTON, ICON;
@@ -1657,6 +1664,7 @@ public class TryCore implements ClientModInitializer {
                 case 3 -> chat(g);
                 case 4 -> general(g);
                 case 5 -> extras(g);
+                case 6 -> statistics(g);
                 default -> prices(g);
             }
             g.pose().popMatrix();
@@ -1677,9 +1685,9 @@ public class TryCore implements ClientModInitializer {
             g.fill(50, 1, 51, PH - 1, EDGE);
 
             logo(g, 5, 5, 0.26f);
-            Icon[] icons = {TAG, DOLLAR, SHIELD, BUBBLE, GEAR, BOLT};
+            Icon[] icons = {TAG, DOLLAR, SHIELD, BUBBLE, GEAR, BOLT, BARS};
             String[] tabs = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General"),
-                    "Extras"};
+                    "Extras", t("Statistik", "Statistics")};
             for (int i = 0; i < tabs.length; i++) {
                 int y = 46 + i * 40;
                 boolean active = settingsTab == i, hover = over(9, y, 32, 32);
@@ -1849,16 +1857,24 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 3, totem(SPARK), t("Pop-Effekte", "Pop effects"), t("Farben beim Totem-Pop", "Totem pop colours"),
+            row(g, 3, WARNING, t("Werkzeug-Warnung", "Tool warning"), t("Fast kaputte Werkzeuge", "Almost broken"),
+                    t("Hotbar und Off-Hand. Warnt ab dem", "Hotbar and off hand. Same limit"),
+                    t("gleichen Wert wie bei der Rüstung.", "as the armor warning."));
+            if (sw(g, settings.toolWarn)) {
+                settings.toolWarn = !settings.toolWarn;
+                settings.save();
+            }
+            end(g);
+            row(g, 4, totem(SPARK), t("Pop-Effekte", "Pop effects"), t("Farben beim Totem-Pop", "Totem pop colours"),
                     t("Farben für Partikel und Figur.", "Colours for particles and figure."));
             if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new PopScreen()));
             end(g);
-            row(g, 4, RING, t("Kreis & Totems", "Ring & totems"), t("Ring und Haltung", "Ring and pose"),
+            row(g, 5, RING, t("Kreis & Totems", "Ring & totems"), t("Ring und Haltung", "Ring and pose"),
                     t("Kreis bei Tod oder Totem-Pop,", "Ring on death or totem pop,"),
                     t("Totems beim Gegner hochhalten.", "raised totems on enemies."));
             if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new RingScreen()));
             end(g);
-            row(g, 5, HOURGLASS, t("Effekt-Timer", "Effect timer"), t("Restzeit der Effekte", "Time left"),
+            row(g, 6, HOURGLASS, t("Effekt-Timer", "Effect timer"), t("Restzeit der Effekte", "Time left"),
                     t("Zeigt, wie lange Effekte noch laufen.", "Shows how long effects last."));
             if (sw(g, settings.effectTimer)) {
                 settings.effectTimer = !settings.effectTimer;
@@ -1868,7 +1884,7 @@ public class TryCore implements ClientModInitializer {
                 later(() -> openScreen(new EffectMoveScreen()));
             }
             end(g);
-            row(g, 6, SHIELD, t("Drop-Schutz", "Drop guard"), t("2x drücken zum Droppen", "Press twice to drop"),
+            row(g, 7, SHIELD, t("Drop-Schutz", "Drop guard"), t("2x drücken zum Droppen", "Press twice to drop"),
                     t("Gewählte Items muss man 2x droppen.", "Picked items need two presses."));
             if (sw(g, settings.dropGuardOn)) {
                 settings.dropGuardOn = !settings.dropGuardOn;
@@ -1938,6 +1954,11 @@ public class TryCore implements ClientModInitializer {
                 settings.quickReply = !settings.quickReply;
                 settings.save();
             }
+            end(g);
+            row(g, 5, CROSS, t("Ignorier-Liste", "Ignore list"), t("Spieler ausblenden", "Hide players"),
+                    t("Chat, MSGs und TPAs dieser", "Chat, MSGs and TPAs of these"),
+                    t("Spieler siehst du nicht mehr.", "players are hidden."));
+            if (btn(g, t("Bearbeiten", "Edit"), null)) later(() -> openScreen(new Extras.IgnoreScreen()));
             end(g);
         }
 
@@ -2022,6 +2043,96 @@ public class TryCore implements ClientModInitializer {
             }
             if (btn(g, t("Farbe...", "Colour..."), null)) later(() -> openScreen(new LookScreen()));
             end(g);
+        }
+
+        // ---------- Kategorie Statistik ----------
+
+        private void statistics(GuiGraphicsExtractor g) {
+            int[] ranges = {1, 7, 30};
+            String[] names = {t("Heute", "Today"), t("7 Tage", "7 days"), t("30 Tage", "30 days")};
+            for (int i = 0; i < 3; i++) {
+                int x = MX + i * 62;
+                boolean hover = over(x, 34, 58, 16);
+                round(g, x, 34, 58, 16, statDays == ranges[i] ? ACCENT : hover ? BUTTON : ROW);
+                g.text(font, names[i], x + 29 - font.width(names[i]) / 2, 38, TEXT);
+                if (hover && clicked) statDays = ranges[i];
+            }
+            double earned = Extras.total(statDays, Extras.EARNED), spent = Extras.total(statDays, Extras.SPENT);
+            card(g, MX, t("Verdient", "Earned"), money(earned), 0xFF55E07A);
+            card(g, MX + 106, t("Ausgegeben", "Spent"), money(spent), 0xFFFF6E64);
+            card(g, MX + 212, t("Unterm Strich", "Balance"), (earned >= spent ? "+" : "-")
+                    + money(Math.abs(earned - spent)), earned >= spent ? 0xFF55E07A : 0xFFFF6E64);
+
+            // Balken für die letzten 7 Tage: grün verdient, rot ausgegeben
+            round(g, MX, 94, MW, 100, ROW);
+            double[] in = new double[7], out = new double[7];
+            double max = 1;
+            for (int i = 0; i < 7; i++) {
+                String day = Extras.today().minusDays(6 - i).toString();
+                var values = settings.stats.getOrDefault(day, Map.of());
+                for (String kind : Extras.EARNED) in[i] += values.getOrDefault(kind, 0.0);
+                for (String kind : Extras.SPENT) out[i] += values.getOrDefault(kind, 0.0);
+                max = Math.max(max, Math.max(in[i], out[i]));
+            }
+            g.text(font, money(max), MX + 6, 99, DIM);
+            for (int i = 0; i < 7; i++) {
+                int x = MX + 12 + i * 43;
+                int up = (int) Math.round(in[i] / max * 66), down = (int) Math.round(out[i] / max * 66);
+                if (in[i] > 0) g.fill(x, 178 - Math.max(1, up), x + 13, 178, 0xFF55E07A);
+                if (out[i] > 0) g.fill(x + 15, 178 - Math.max(1, down), x + 28, 178, 0xFFFF6E64);
+                var date = Extras.today().minusDays(6 - i);
+                String label = date.getDayOfMonth() + "." + date.getMonthValue() + ".";
+                g.text(font, label, x + 14 - font.width(label) / 2, 182, DIM);
+                if (over(x - 6, 100, 40, 90)) {
+                    tip = new String[]{label, t("Verdient: ", "Earned: ") + money(in[i]),
+                            t("Ausgegeben: ", "Spent: ") + money(out[i])};
+                }
+            }
+            g.fill(MX + 6, 178, MX + MW - 6, 179, EDGE);
+
+            // Woher und wohin
+            round(g, MX, 198, MW, 118, ROW);
+            line(g, 204, t("Verkauft (/sell)", "Sold (/sell)"), "+sell", 0xFF55E07A);
+            line(g, 219, t("Orders beliefert", "Orders delivered"), "+order", 0xFF55E07A);
+            line(g, 234, t("Überweisungen bekommen", "Payments received"), "+pay", 0xFF55E07A);
+            line(g, 253, t("Im Shop gekauft", "Bought in shop"), "-shop", 0xFFFF6E64);
+            line(g, 268, t("Überweisungen geschickt", "Payments sent"), "-pay", 0xFFFF6E64);
+            line(g, 283, t("Chunks gekauft", "Chunks bought"), "-claim", 0xFFFF6E64);
+            line(g, 298, t("Bank-Gebühren", "Bank fees"), "-fee", 0xFFFF6E64);
+
+            g.text(font, t("Zählt ab jetzt, Auktionen fehlen.", "Counts from now on, no auctions."), MX + 2, 331, DIM);
+            boolean hover = over(MX + MW - 60, 326, 60, 16);
+            round(g, MX + MW - 60, 326, 60, 16, hover ? 0xFF8A2A30 : BUTTON);
+            String label = System.currentTimeMillis() < confirmUntil ? t("Sicher?", "Sure?") : t("Löschen", "Clear");
+            g.text(font, label, MX + MW - 30 - font.width(label) / 2, 330, TEXT);
+            if (hover && clicked) {
+                if (System.currentTimeMillis() < confirmUntil) {
+                    settings.stats.clear();
+                    settings.save();
+                    confirmUntil = 0;
+                } else {
+                    confirmUntil = System.currentTimeMillis() + 3000;
+                }
+            }
+        }
+
+        private static int statDays = 1;
+        private long confirmUntil;
+
+        private static String money(double value) {
+            return "$" + String.format(locale(), "%,.0f", value);
+        }
+
+        private void card(GuiGraphicsExtractor g, int x, String head, String value, int color) {
+            round(g, x, 54, 102, 36, ROW);
+            g.text(font, head, x + 8, 60, DIM);
+            g.text(font, value, x + 8, 74, color);
+        }
+
+        private void line(GuiGraphicsExtractor g, int y, String name, String kind, int color) {
+            String value = money(Extras.total(statDays, kind));
+            g.text(font, name, MX + 8, y, TEXT);
+            g.text(font, value, MX + MW - 8 - font.width(value), y, color);
         }
 
         // ---------- Bausteine ----------
@@ -2488,7 +2599,9 @@ public class TryCore implements ClientModInitializer {
                     + "\\s*(?<name>[.*]?\\w{1,16}) » (?<text>.*)$").matcher(line);
         }
         if (!received.matches()) return false;
-        Messages.add(received.group("name"), received.group("text"), false);
+        if (!Extras.isIgnored(received.group("name"))) {
+            Messages.add(received.group("name"), received.group("text"), false);
+        }
         msgName = received.group("name");
         return true;
     }
@@ -2712,9 +2825,12 @@ public class TryCore implements ClientModInitializer {
             own += value(client.player.getInventory().getItem(i));
         }
         String text = t("Inventar: $", "Inventory: $") + compact(own);
-        // Nur echte Kisten (Titel "container...."), keine Server-Menüs wie AH oder Order
-        if (screen.getTitle().getContents() instanceof TranslatableContents words
-                && words.getKey().startsWith("container.") && !words.getKey().equals("container.crafting")) {
+        // Nur echte Kisten, Shulker und Enderkisten, keine Server-Menüs wie AH oder Order
+        boolean storage = screen.getMenu() instanceof net.minecraft.world.inventory.ShulkerBoxMenu
+                || title.startsWith("ender") || title.startsWith("shulker")
+                || screen.getTitle().getContents() instanceof TranslatableContents words
+                && words.getKey().startsWith("container.") && !words.getKey().equals("container.crafting");
+        if (storage) {
             double chest = 0;
             for (Slot slot : screen.getMenu().slots) {
                 if (slot.container != client.player.getInventory()) chest += value(slot.getItem());
@@ -2731,7 +2847,13 @@ public class TryCore implements ClientModInitializer {
     private static double value(ItemStack stack) {
         if (stack.isEmpty()) return 0;
         Prices.Price price = Prices.get(itemId(stack));
-        return price == null ? 0 : price.now() * stack.getCount();
+        double sum = price == null ? 0 : price.now() * stack.getCount();
+        // Shulker (auch in Kisten oder im Inventar): den Inhalt mitzählen
+        var inside = stack.get(net.minecraft.core.component.DataComponents.CONTAINER);
+        if (inside != null) {
+            sum += inside.nonEmptyItemCopyStream().mapToDouble(TryCore::value).sum() * stack.getCount();
+        }
+        return sum;
     }
 
     // ---------- Begrüßung beim Joinen ----------
@@ -2893,20 +3015,34 @@ public class TryCore implements ClientModInitializer {
         // Beim Verschieben zeichnet das Menü den Zähler selbst
         if (settings.totemCounter && !(currentScreen() instanceof TotemMoveScreen)) drawTotems(g);
 
+        // Klein am linken Rand: nur Symbol und Rest-Haltbarkeit
+        int y = height / 2 - 40;
         if (settings.armorWarn) {
-            // Klein am linken Rand: nur Symbol und Rest-Haltbarkeit
-            int y = height / 2 - 40;
             for (EquipmentSlot slot : new EquipmentSlot[]{
                     EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
-                ItemStack stack = player.getItemBySlot(slot);
-                if (stack.isEmpty() || !stack.isDamageableItem()) continue;
-                int left = stack.getMaxDamage() - stack.getDamageValue();
-                if (left * 100 > stack.getMaxDamage() * settings.armorPercent) continue;
-                g.item(stack, 3, y);
-                g.text(client.font, "⚠ " + left, 22, y + 4, 0xFFFF6E64);
-                y += 18;
+                y = warnBroken(g, player.getItemBySlot(slot), y);
             }
         }
+        if (settings.toolWarn) {
+            // Werkzeuge und Waffen in der Hotbar und in der Off-Hand
+            for (int i = 0; i < 10; i++) {
+                ItemStack stack = i < 9 ? player.getInventory().getItem(i)
+                        : player.getItemBySlot(EquipmentSlot.OFFHAND);
+                var worn = stack.get(net.minecraft.core.component.DataComponents.EQUIPPABLE);
+                if (worn != null && worn.slot().isArmor()) continue;
+                y = warnBroken(g, stack, y);
+            }
+        }
+    }
+
+    /** Zeichnet die Warnung, wenn das Teil fast kaputt ist, und gibt die nächste Höhe zurück. */
+    private static int warnBroken(GuiGraphicsExtractor g, ItemStack stack, int y) {
+        if (stack.isEmpty() || !stack.isDamageableItem()) return y;
+        int left = stack.getMaxDamage() - stack.getDamageValue();
+        if (left * 100 > stack.getMaxDamage() * settings.armorPercent) return y;
+        g.item(stack, 3, y);
+        g.text(Minecraft.getInstance().font, "⚠ " + left, 22, y + 4, 0xFFFF6E64);
+        return y + 18;
     }
 
     private static float effectBoxX, effectBoxY, effectBoxW, effectBoxH;
@@ -3375,7 +3511,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.28.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.29.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3436,7 +3572,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.28.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.29.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {

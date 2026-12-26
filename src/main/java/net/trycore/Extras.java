@@ -30,6 +30,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -75,6 +76,7 @@ final class Extras {
         if (history.size() > 1000) history.removeFirst();
         if (!TryCore.onTryCity()) return;
         sale(plain);
+        money(plain);
         if (TryCore.settings.nameAlarm && !privateMessage) nameAlarm(plain);
     }
 
@@ -89,6 +91,130 @@ final class Extras {
         TryCore.settings.salesMoney += money;
         TryCore.settings.salesItems += (long) number(m.group(1));
         TryCore.settings.save();
+    }
+
+    // ---------- Statistik: was rein kommt und was raus geht ----------
+
+    static final String[] EARNED = {"+sell", "+order", "+pay"};
+    static final String[] SPENT = {"-shop", "-claim", "-pay", "-fee"};
+
+    private static final String SUM = "[^0-9-]{0,6}(-?\\d[\\d.,]*)\\s*([kKmM])?";
+    // Alle Muster beginnen am Zeilenanfang, damit Spieler im Chat nichts vortäuschen können
+    private static final Pattern BOUGHT = Pattern.compile("^\\W*SMP » Du hast .+? für " + SUM + " gekauft");
+    private static final Pattern SOLD = Pattern.compile("^\\W*SMP » Du hast .+? für " + SUM + " verkauft");
+    private static final Pattern ORDER = Pattern.compile(
+            "^\\W*(?:\\w+ » )?Du hast [\\d.,]+x .+? geliefert und " + SUM + " erhalten");
+    private static final Pattern TRANSFER = Pattern.compile("^\\W*Geld » " + SUM);
+    private static final Pattern CLAIM = Pattern.compile("^\\W*Claim » Chunk gekauft für " + SUM);
+    private static final Pattern FEE = Pattern.compile("^\\W*Bank » Tagesgebühr " + SUM);
+
+    private static void money(String plain) {
+        // Unsichtbare Abstandszeichen der Server-Schrift entfernen
+        String line = plain.replaceAll("[\\uE000-\\uF8FF]", "").strip();
+        double value;
+        if ((value = amount(SOLD, line)) != 0) book("+sell", value);
+        else if ((value = amount(BOUGHT, line)) != 0) book("-shop", value);
+        else if ((value = amount(ORDER, line)) != 0) book("+order", value);
+        else if ((value = amount(TRANSFER, line)) != 0) book(value < 0 ? "-pay" : "+pay", value);
+        else if ((value = amount(CLAIM, line)) != 0) book("-claim", value);
+        else if ((value = amount(FEE, line)) != 0) book("-fee", value);
+    }
+
+    /** Betrag mit Vorzeichen, 0 wenn die Zeile nicht passt. */
+    private static double amount(Pattern pattern, String line) {
+        Matcher m = pattern.matcher(line);
+        if (!m.find()) return 0;
+        String raw = m.group(1);
+        double value = number(raw.startsWith("-") ? raw.substring(1) : raw);
+        String unit = m.group(2) == null ? "" : m.group(2).toLowerCase(Locale.ROOT);
+        if (unit.equals("k")) value *= 1_000;
+        if (unit.equals("m")) value *= 1_000_000;
+        return raw.startsWith("-") ? -value : value;
+    }
+
+    static LocalDate today() {
+        return LocalDate.now(ZoneId.of("Europe/Berlin"));
+    }
+
+    private static void book(String kind, double value) {
+        var days = TryCore.settings.stats;
+        days.computeIfAbsent(today().toString(), d -> new HashMap<>()).merge(kind, Math.abs(value), Double::sum);
+        // Älter als 31 Tage wird gelöscht
+        String oldest = today().minusDays(31).toString();
+        days.keySet().removeIf(day -> day.compareTo(oldest) < 0);
+        TryCore.settings.save();
+    }
+
+    /** Summe einer Art über die letzten Tage (1 = nur heute). */
+    static double total(int days, String... kinds) {
+        double sum = 0;
+        for (int i = 0; i < days; i++) {
+            var day = TryCore.settings.stats.get(today().minusDays(i).toString());
+            if (day == null) continue;
+            for (String kind : kinds) sum += day.getOrDefault(kind, 0.0);
+        }
+        return sum;
+    }
+
+    // ---------- Ignorier-Liste ----------
+
+    private static final Pattern TPA_FROM = Pattern.compile("^\\W*TPA » ([.*]?\\w{1,16}) hat dir");
+
+    static boolean isIgnored(String name) {
+        for (String word : TryCore.settings.ignored.split("[,; ]+")) {
+            if (!word.isEmpty() && word.equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
+
+    /** Spielerchat oder TPA-Anfrage von jemandem auf der Liste? Private MSGs prüft readServerMsg. */
+    static boolean hidden(String plain) {
+        if (TryCore.settings.ignored.isBlank()) return false;
+        String line = plain.replaceAll("[\\uE000-\\uF8FF]", "").strip();
+        Matcher tpa = TPA_FROM.matcher(line);
+        if (tpa.find()) return isIgnored(tpa.group(1));
+        int colon = line.indexOf(':');
+        if (colon < 0) return false;
+        String sender = line.substring(0, colon);
+        if (sender.contains("»")) return false;       // Servermeldung
+        sender = sender.replaceAll("\\[[^\\]]*\\]", " ");    // Clan-Kürzel nicht mitzählen
+        for (String part : sender.split("[^A-Za-z0-9_.*]+")) {
+            if (!part.isEmpty() && isIgnored(part)) return true;
+        }
+        return false;
+    }
+
+    static final class IgnoreScreen extends Screen {
+        IgnoreScreen() {
+            super(Component.literal(t("Ignorier-Liste", "Ignore list")));
+        }
+
+        @Override
+        protected void init() {
+            int w = Math.min(360, width - 20), x = (width - w) / 2;
+            addRenderableWidget(new StringWidget(x, height / 2 - 46, w, 12, Component.literal(
+                    t("Spielernamen mit Komma trennen.", "Player names, comma separated.")), font));
+            addRenderableWidget(new StringWidget(x, height / 2 - 34, w, 12, Component.literal(
+                    t("Du siehst ihren Chat, MSGs und TPAs nicht mehr.",
+                            "Their chat, MSGs and TPAs are hidden.")), font));
+            EditBox box = new EditBox(font, x, height / 2 - 16, w, 20, Component.literal(t("Namen", "Names")));
+            box.setMaxLength(1000);
+            box.setValue(TryCore.settings.ignored);
+            box.setResponder(text -> TryCore.settings.ignored = text);
+            addRenderableWidget(box);
+            addRenderableWidget(Button.builder(Component.literal(t("Zurück", "Back")), b -> TryCore.openMenu())
+                    .bounds(x + w / 2 - 50, height / 2 + 14, 100, 20).build());
+        }
+
+        @Override
+        public void removed() {
+            TryCore.settings.save();
+        }
+
+        @Override
+        public boolean isPauseScreen() {
+            return false;
+        }
     }
 
     /** Versteht 192, 1.234, 1,234, 1.234,56 und 1,234.56. */
@@ -555,7 +681,7 @@ final class Extras {
 
     /** Notizen, Schnellbefehle und Verkaufszahlen bleiben privat und werden nie übernommen. */
     private static final List<String> PRIVATE_KEYS =
-            List.of("notes", "commands", "salesDay", "salesMoney", "salesItems");
+            List.of("notes", "commands", "salesDay", "salesMoney", "salesItems", "stats", "ignored");
 
     static void exportSettings() {
         JsonObject json = new Gson().toJsonTree(TryCore.settings).getAsJsonObject();
