@@ -6,7 +6,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { mc: '26.3', api: '0.170.0+26.3' }
           - { mc: '26.4.1', api: '0.170.1+26.4.1' }
     runs-on: ubuntu-latest
     steps:
@@ -21,7 +20,5 @@ jobs:
           echo "api=$v"
           gradle build -q -Pminecraft_version=${{ matrix.mc }} -Pfabric_api_version=$v >/dev/null 2>&1
           jar=$(find ~/.gradle/caches/fabric-loom/${{ matrix.mc }} -name 'minecraft-client*.jar' | head -1)
-          for c in net.minecraft.client.gui.screens.inventory.AbstractContainerScreen net.minecraft.client.gui.Gui net.minecraft.client.model.HumanoidModel; do
-            javap -p -cp $jar $c | grep -E ' hoveredSlot| screen\(\)| setScreen\(| setupAnim\(' | sed "s/^/R $c /"
-          done
+          javap -p -cp $jar net.minecraft.client.gui.screens.inventory.AbstractContainerScreen | grep -E 'Slot|extends' | sed "s/^/R /"
           true
