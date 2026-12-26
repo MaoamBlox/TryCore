@@ -437,13 +437,13 @@ public class TryCore implements ClientModInitializer {
 
     // ---------- Kreis ----------
 
-    private record Ring(Vec3 center, long start) {}
+    private record Ring(Vec3 center, long start, int style) {}
 
     private static final List<Ring> rings = new ArrayList<>();
     private static final java.util.Set<java.util.UUID> dead = new java.util.HashSet<>();
 
     private static void addRing(Vec3 center) {
-        rings.add(new Ring(center, System.currentTimeMillis()));
+        rings.add(new Ring(center, System.currentTimeMillis(), settings.ringStyle()));
     }
 
     /** Erkennt Tode anderer Spieler und zeichnet die Kreise, die gerade laufen. */
@@ -464,35 +464,35 @@ public class TryCore implements ClientModInitializer {
         rings.removeIf(ring -> now - ring.start() >= duration);
         try (var ignored = client.collectPerTickGizmos()) {
             for (Ring ring : rings) {
+                double age = (now - ring.start()) / 1000.0;
                 double progress = Math.max(0.05, (now - ring.start()) / duration);
-                double radius = settings.ringSize * (1 - Math.pow(1 - progress, 3));
-                float alpha = (float) Math.min(1, (1 - progress) * 1.6);
-                // Ein großer und ein kleiner Ring darin
-                circle(ring.center().add(0, 0.15, 0), radius, alpha);
-                circle(ring.center().add(0, 0.2, 0), radius * 0.4, alpha);
+                ringInWorld(ring.center().add(0, 0.15, 0), ring.style(), ringRadius(progress, settings.ringSize),
+                        ringFade(progress), age);
             }
         }
     }
 
-    /** Leuchtender Ring: breiter, durchsichtiger Schein und heller Kern. */
-    private static void circle(Vec3 center, double radius, float alpha) {
-        int glow = withAlpha(settings.ringColor, (int) (70 * alpha));
-        int core = withAlpha(settings.ringColor, (int) (255 * alpha));
-        int light = withAlpha(mix(settings.ringColor, 0xFFFFFF), (int) (230 * alpha));
-        Vec3 last = center.add(radius, 0, 0);
-        for (int i = 1; i <= 48; i++) {
-            double angle = i * Math.PI * 2 / 48;
-            Vec3 next = center.add(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
-            Gizmos.line(last, next, glow, 14);
-            Gizmos.line(last, next, core, 6);
-            Gizmos.line(last, next, light, 2);
-            last = next;
-        }
+    private static double ringRadius(double progress, double size) {
+        return size * (1 - Math.pow(1 - progress, 3));
     }
 
-    private static int mix(int a, int b) {
-        return ((a >> 16 & 255) + (b >> 16 & 255)) / 2 << 16 | ((a >> 8 & 255) + (b >> 8 & 255)) / 2 << 8
-                | ((a & 255) + (b & 255)) / 2;
+    private static float ringFade(double progress) {
+        return (float) Math.min(1, (1 - progress) * 1.6);
+    }
+
+    private static void ringInWorld(Vec3 center, int style, double radius, float fade, double time) {
+        int color = settings.ringColors[style];
+        RingShapes.draw(style, time, (ax, ay, bx, by, cx, cy, dx, dy, alpha, white) -> {
+            int a = (int) (255 * alpha * fade);
+            if (a <= 2) return;
+            int argb = withAlpha(Extras.mix(0xFF000000 | color, 0xFFFFFFFF, white), a);
+            // hellere Teile minimal höher, damit nichts flackert
+            double y = white * 0.004;
+            Vec3 one = center.add(ax * radius, y, ay * radius), two = center.add(bx * radius, y, by * radius);
+            Vec3 three = center.add(cx * radius, y, cy * radius), four = center.add(dx * radius, y, dy * radius);
+            Gizmos.rect(one, two, three, four, GizmoStyle.fill(argb));
+            Gizmos.rect(four, three, two, one, GizmoStyle.fill(argb));
+        });
     }
 
     /** Für das Mixin: soll dieser Spieler seine Totems hochhalten? */
@@ -622,7 +622,7 @@ public class TryCore implements ClientModInitializer {
         }
 
         private int color(int i) {
-            if (i == 4) return settings.ringColor;
+            if (i == 4) return settings.ringColors[settings.ringStyle()];
             if (i == 5) return settings.outlineColor;
             if (i == 6) return settings.crossColor;
             if (i == 7) return settings.accent;
@@ -631,7 +631,7 @@ public class TryCore implements ClientModInitializer {
         }
 
         private void setColor(int i, int value) {
-            if (i == 4) settings.ringColor = value;
+            if (i == 4) settings.ringColors[settings.ringStyle()] = value;
             else if (i == 5) settings.outlineColor = value;
             else if (i == 6) settings.crossColor = value;
             else if (i == 7) settings.accent = value;
@@ -841,7 +841,7 @@ public class TryCore implements ClientModInitializer {
             }
         }
 
-        private void figure(GuiGraphicsExtractor g, double cx, double feet, double size, float alpha) {
+        void figure(GuiGraphicsExtractor g, double cx, double feet, double size, float alpha) {
             double sin = Math.sin(Math.toRadians(angle)), cos = Math.cos(Math.toRadians(angle));
             int fill = withAlpha(settings.popFill, (int) (settings.popOpacity * 2.55f * alpha));
             int lineColor = withAlpha(settings.popOutline, (int) (255 * alpha));
@@ -885,7 +885,7 @@ public class TryCore implements ClientModInitializer {
             return mx >= x && mx < x + w && my >= y && my < y + h;
         }
 
-        private static void box(GuiGraphicsExtractor g, int x, int y, int w, int h, int fill, int edge) {
+        static void box(GuiGraphicsExtractor g, int x, int y, int w, int h, int fill, int edge) {
             g.fill(x + 1, y, x + w - 1, y + 1, edge);
             g.fill(x + 1, y + h - 1, x + w - 1, y + h, edge);
             g.fill(x, y + 1, x + 1, y + h - 1, edge);
@@ -975,7 +975,7 @@ public class TryCore implements ClientModInitializer {
 
         /** Oben stehende Farben bekommen die Auswahl darunter, untere darüber. */
         private int pickerY() {
-            return picking == 7 ? 58 : picking == 4 ? 92 : picking == 5 ? 68 : picking == 6 ? 148 : picking < 2 ? 116 : 42;
+            return picking == 7 ? 58 : picking == 4 ? 36 : picking == 5 ? 68 : picking == 6 ? 148 : picking < 2 ? 116 : 42;
         }
 
         private void picker(GuiGraphicsExtractor g) {
@@ -1071,7 +1071,7 @@ public class TryCore implements ClientModInitializer {
         }
 
         /** Füllt ein Viereck Zeile für Zeile. */
-        private static void polygon(GuiGraphicsExtractor g, double[][] p, int color) {
+        static void polygon(GuiGraphicsExtractor g, double[][] p, int color) {
             double min = Math.min(Math.min(p[0][1], p[1][1]), Math.min(p[2][1], p[3][1]));
             double max = Math.max(Math.max(p[0][1], p[1][1]), Math.max(p[2][1], p[3][1]));
             for (int y = (int) Math.round(min); y < (int) Math.round(max); y++) {
@@ -1100,29 +1100,48 @@ public class TryCore implements ClientModInitializer {
 
     /** Einstellungen für den Kreis und die hochgehaltenen Totems. */
     private static final class RingScreen extends PopScreen {
+        private final long opened = System.currentTimeMillis();
+
         @Override
         void content(GuiGraphicsExtractor g) {
             frame(g);
             big(g, t("KREIS", "RING"), 12, 7);
             g.fill(8, 21, 332, 22, PopScreen.EDGE);
 
-            g.text(font, t("Kreis anzeigen", "Show ring"), 12, 33, 0xFFD8D3E0);
+            g.text(font, t("Kreis anzeigen", "Show ring"), 12, 30, 0xFFD8D3E0);
             String[] modes = {t("Aus", "Off"), t("Bei Tod", "On death"), t("Bei Totem-Pop", "On totem pop")};
             int[] xs = {104, 149, 226}, ws = {42, 74, 100};
             for (int i = 0; i < 3; i++) {
-                if (button(g, modes[i], xs[i], 29, ws[i], settings.ringMode == i, Extras.accent())) {
+                if (button(g, modes[i], xs[i], 26, ws[i], settings.ringMode == i, Extras.accent())) {
                     settings.ringMode = i;
                     settings.save();
                 }
             }
-            colorRow(g, t("Farbe", "Colour"), 60, 4);
-            g.text(font, t("Größe", "Size"), 12, 85, 0xFFD8D3E0);
-            settings.ringSize = slider(g, "ringSize", 85, 1, 10, 0.5, settings.ringSize);
-            right(g, String.format(Locale.US, "%.1f", settings.ringSize), 321, 85);
-            g.text(font, t("Dauer", "Duration"), 12, 107, 0xFFD8D3E0);
-            settings.ringSeconds = slider(g, "ringSeconds", 107, 0.5, 5, 0.1, settings.ringSeconds);
-            right(g, String.format(Locale.US, "%.1f s", settings.ringSeconds), 321, 107);
-            if (button(g, t("▶ Im Spiel testen", "▶ Test in game"), 12, 128, 110, true, 0xFF35C46A)) {
+
+            // Alle Ringe untereinander; der gewählte bekommt Größe, Dauer und Farbe darunter
+            int chosen = settings.ringStyle();
+            for (int i = 0; i < RingShapes.COLORS.length; i++) {
+                int y = 45 + i * 18;
+                boolean on = i == chosen;
+                box(g, 12, y, 312, 16, on ? Extras.mix(PopScreen.BOX, PopScreen.PINK, 0.3f) : PopScreen.BOX,
+                        on ? PopScreen.PINK : PopScreen.EDGE);
+                g.text(font, t(RingShapes.DE[i], RingShapes.EN[i]), 20, y + 4, on ? 0xFFFFFFFF : 0xFFD8D3E0);
+                if (on) g.text(font, "✔", 286, y + 4, 0xFF35C46A);
+                g.fill(302, y + 3, 318, y + 13, 0xFF000000 | settings.ringColors[i]);
+                if (clicked && over(12, y, 312, 16)) {
+                    settings.ringStyle = i;
+                    settings.save();
+                }
+            }
+
+            colorRow(g, t("Farbe: ", "Colour: ") + t(RingShapes.DE[chosen], RingShapes.EN[chosen]), 196, 4);
+            g.text(font, t("Größe", "Size"), 12, 217, 0xFFD8D3E0);
+            settings.ringSize = slider(g, "ringSize", 217, 1, 10, 0.5, settings.ringSize);
+            right(g, String.format(Locale.US, "%.1f", settings.ringSize), 321, 217);
+            g.text(font, t("Dauer", "Duration"), 12, 236, 0xFFD8D3E0);
+            settings.ringSeconds = slider(g, "ringSeconds", 236, 0.5, 5, 0.1, settings.ringSeconds);
+            right(g, String.format(Locale.US, "%.1f s", settings.ringSeconds), 321, 236);
+            if (button(g, t("▶ Im Spiel testen", "▶ Test in game"), 12, 254, 110, true, 0xFF35C46A)) {
                 later(() -> {
                     LocalPlayer player = Minecraft.getInstance().player;
                     openScreen(null);
@@ -1131,18 +1150,49 @@ public class TryCore implements ClientModInitializer {
                 });
             }
 
-            big(g, "TOTEMS", 345, 7);
+            big(g, t("VORSCHAU", "PREVIEW"), 345, 7);
             g.fill(342, 21, 584, 22, PopScreen.EDGE);
-            g.text(font, t("Gegner hält Totems hoch", "Enemies hold totems high"), 346, 33, 0xFFD8D3E0);
-            if (pill(g, 556, 30, settings.highTotems)) {
+            ringPreview(g, 346, 26, 234, 206, settings.ringStyle());
+
+            g.text(font, t("Gegner hält Totems hoch", "Enemies hold totems high"), 346, 242, 0xFFD8D3E0);
+            if (pill(g, 556, 239, settings.highTotems)) {
                 settings.highTotems = !settings.highTotems;
                 settings.save();
             }
-            g.text(font, t("Nur bei dir zu sehen.", "Only you can see this."), 346, 52, 0xFF9A93A6);
+            g.text(font, t("Nur bei dir zu sehen.", "Only you can see this."), 346, 256, 0xFF9A93A6);
 
             if (button(g, t("Zurück", "Back"), 12, 275, 50, false, Extras.accent())) {
                 later(() -> openScreen(new SettingsScreen()));
             }
+        }
+
+        /** Der Ring kommt immer wieder aus der Figur, wird größer und verblasst. */
+        private void ringPreview(GuiGraphicsExtractor g, int x, int y, int w, int h, int style) {
+            box(g, x - 1, y - 1, w + 2, h + 2, 0xFF17171F, PopScreen.PINK);
+            long duration = (long) (settings.ringSeconds * 1000);
+            long age = (System.currentTimeMillis() - opened) % (duration + 250);
+            double centerX = x + w / 2.0, centerY = y + h * 0.66;
+            int color = settings.ringColors[style];
+            if (age < duration) {
+                double progress = Math.max(0.05, age / (double) duration);
+                double radius = ringRadius(progress, w * 0.38);
+                float fade = ringFade(progress);
+                // doppelt so fein zeichnen, damit dünne Linien nicht abreißen
+                g.pose().pushMatrix();
+                g.pose().scale(0.5f, 0.5f);
+                RingShapes.draw(style, age / 1000.0, (ax, ay, bx, by, cx, cy, dx, dy, alpha, white) -> {
+                    int a = (int) (255 * alpha * fade);
+                    if (a <= 2) return;
+                    double[][] p = {{ax, ay}, {bx, by}, {cx, cy}, {dx, dy}};
+                    for (double[] point : p) {
+                        point[0] = (centerX + point[0] * radius) * 2;
+                        point[1] = (centerY + point[1] * radius * 0.6) * 2;
+                    }
+                    polygon(g, p, withAlpha(Extras.mix(0xFF000000 | color, 0xFFFFFFFF, white), a));
+                });
+                g.pose().popMatrix();
+            }
+            figure(g, centerX, (int) centerY + 6, 58, 1);
         }
     }
 
@@ -1567,6 +1617,13 @@ public class TryCore implements ClientModInitializer {
         int ringColor = 0x6FA8FF;
         double ringSize = 4;
         double ringSeconds = 1.5;
+        int ringStyle = 0;
+        int[] ringColors = RingShapes.COLORS.clone();
+
+        int ringStyle() {
+            if (ringColors == null || ringColors.length != RingShapes.COLORS.length) ringColors = RingShapes.COLORS.clone();
+            return Math.max(0, Math.min(RingShapes.COLORS.length - 1, ringStyle));
+        }
         boolean highTotems = false;
         int popLook = 2;
         int popFill = 0xDB00B7;
@@ -3145,7 +3202,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.36.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.37.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3206,7 +3263,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.36.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.37.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
