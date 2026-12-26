@@ -298,7 +298,7 @@ final class Extras {
             g.fill(x - 6, 40, x + client.font.width(text) + 6, 41, accent());
             g.text(client.font, text, x, 29, 0xFFFFFFFF);
         }
-        if (TryCore.settings.salesTracker && TryCore.onTryCity()
+        if (TryCore.settings.salesTracker && !TryCore.settings.pvpMode && TryCore.onTryCity()
                 && !(TryCore.currentScreen() instanceof SalesMoveScreen)) {
             sales(g);
         }

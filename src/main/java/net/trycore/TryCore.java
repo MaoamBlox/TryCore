@@ -223,7 +223,7 @@ public class TryCore implements ClientModInitializer {
                     return;
                 }
                 if (s instanceof AbstractContainerScreen<?> values) drawValues(graphics, values);
-                if (!settings.enabled) return;
+                if (!settings.enabled || settings.pvpMode) return;
                 if (hovered == null || hovered.isEmpty() || !onTryCity()) return;
                 // Nur Inventar und Kisten, keine Duell- oder Server-Menüs
                 if (!(s instanceof AbstractContainerScreen<?> container)) return;
@@ -1483,6 +1483,7 @@ public class TryCore implements ClientModInitializer {
     /** Einstellungen in config/trycore-settings.json. */
     static final class Settings {
         boolean enabled = true;
+        boolean pvpMode = false;
         boolean history = true;
         int size = 100;
         double posX = -1;
@@ -1610,7 +1611,7 @@ public class TryCore implements ClientModInitializer {
 
     /** Das Menü: links die Kategorien, rechts je Zeile eine Einstellung. */
     private static final class SettingsScreen extends Screen {
-        private static final int PW = 376, PH = 350;
+        private static final int PW = 376, PH = 382;
         private static final int TEXT = 0xFFF0ECF6;
         private static final int MX = 56, MW = 314;                 // rechte Spalte
         private static int ACCENT, BACK, SIDE, ROW, EDGE, DIM, OFF, BUTTON;
@@ -1859,7 +1860,15 @@ public class TryCore implements ClientModInitializer {
         // ---------- Kategorie PvP ----------
 
         private void pvp(GuiGraphicsExtractor g) {
-            row(g, 0, "totem_of_undying", t("Totem-Sperre", "Totem lock"), t("3 Sekunden in der Off-Hand", "3 s in off hand"),
+            row(g, 0, "netherite_sword", t("PvP-Modus", "PvP mode"), t("Preise ausblenden", "Hide prices"),
+                    t("Blendet Preisfenster, Inventarwert", "Hides price window, inventory value"),
+                    t("und Verkaufs-Tracker aus.", "and sales tracker."));
+            if (sw(g, settings.pvpMode)) {
+                settings.pvpMode = !settings.pvpMode;
+                settings.save();
+            }
+            end(g);
+            row(g, 1, "totem_of_undying", t("Totem-Sperre", "Totem lock"), t("3 Sekunden in der Off-Hand", "3 s in off hand"),
                     t("Ein Totem in der Off-Hand kann man erst", "A totem in your off hand can only be"),
                     t("nach 3 Sekunden wieder herausnehmen.", "taken out again after 3 seconds."));
             if (sw(g, settings.totemLock)) {
@@ -1867,7 +1876,7 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 1, "totem_of_undying", t("Totem-Zähler", "Totem count"), t("Wie viele du hast", "How many you have"),
+            row(g, 2, "totem_of_undying", t("Totem-Zähler", "Totem count"), t("Wie viele du hast", "How many you have"),
                     t("Zeigt, wie viele Totems du noch hast.", "Shows how many totems you have left."));
             if (sw(g, settings.totemCounter)) {
                 settings.totemCounter = !settings.totemCounter;
@@ -1875,7 +1884,7 @@ public class TryCore implements ClientModInitializer {
             }
             if (btn(g, t("Ziehen", "Drag"), null)) later(() -> openScreen(new TotemMoveScreen()));
             end(g);
-            row(g, 2, "diamond_chestplate", t("Rüstungs-Warnung", "Armor warning"), t("Fast kaputte Rüstung", "Almost broken"),
+            row(g, 3, "diamond_chestplate", t("Rüstungs-Warnung", "Armor warning"), t("Fast kaputte Rüstung", "Almost broken"),
                     t("Kleines Symbol am linken Rand.", "Small icon at the left edge."));
             if (sw(g, settings.armorWarn)) {
                 settings.armorWarn = !settings.armorWarn;
@@ -1886,7 +1895,7 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 3, "iron_pickaxe", t("Werkzeug-Warnung", "Tool warning"), t("Fast kaputte Werkzeuge", "Almost broken"),
+            row(g, 4, "iron_pickaxe", t("Werkzeug-Warnung", "Tool warning"), t("Fast kaputte Werkzeuge", "Almost broken"),
                     t("Hotbar und Off-Hand. Warnt ab dem", "Hotbar and off hand. Same limit"),
                     t("gleichen Wert wie bei der Rüstung.", "as the armor warning."));
             if (sw(g, settings.toolWarn)) {
@@ -1894,16 +1903,16 @@ public class TryCore implements ClientModInitializer {
                 settings.save();
             }
             end(g);
-            row(g, 4, "firework_star", t("Pop-Effekte", "Pop effects"), t("Farben beim Totem-Pop", "Totem pop colours"),
+            row(g, 5, "firework_star", t("Pop-Effekte", "Pop effects"), t("Farben beim Totem-Pop", "Totem pop colours"),
                     t("Farben für Partikel und Figur.", "Colours for particles and figure."));
             if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new PopScreen()));
             end(g);
-            row(g, 5, "ender_eye", t("Kreis & Totems", "Ring & totems"), t("Ring und Haltung", "Ring and pose"),
+            row(g, 6, "ender_eye", t("Kreis & Totems", "Ring & totems"), t("Ring und Haltung", "Ring and pose"),
                     t("Kreis bei Tod oder Totem-Pop,", "Ring on death or totem pop,"),
                     t("Totems beim Gegner hochhalten.", "raised totems on enemies."));
             if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new RingScreen()));
             end(g);
-            row(g, 6, "experience_bottle", t("Effekt-Timer", "Effect timer"), t("Restzeit der Effekte", "Time left"),
+            row(g, 7, "experience_bottle", t("Effekt-Timer", "Effect timer"), t("Restzeit der Effekte", "Time left"),
                     t("Zeigt, wie lange Effekte noch laufen.", "Shows how long effects last."));
             if (sw(g, settings.effectTimer)) {
                 settings.effectTimer = !settings.effectTimer;
@@ -1913,7 +1922,7 @@ public class TryCore implements ClientModInitializer {
                 later(() -> openScreen(new EffectMoveScreen()));
             }
             end(g);
-            row(g, 7, "hopper", t("Drop-Schutz", "Drop guard"), t("2x drücken zum Droppen", "Press twice to drop"),
+            row(g, 8, "hopper", t("Drop-Schutz", "Drop guard"), t("2x drücken zum Droppen", "Press twice to drop"),
                     t("Gewählte Items muss man 2x droppen.", "Picked items need two presses."));
             if (sw(g, settings.dropGuardOn)) {
                 settings.dropGuardOn = !settings.dropGuardOn;
@@ -2686,7 +2695,7 @@ public class TryCore implements ClientModInitializer {
     /** Sell-Wert oben im Inventar bzw. in Kisten. */
     private static void drawValues(GuiGraphicsExtractor g, AbstractContainerScreen<?> screen) {
         Minecraft client = Minecraft.getInstance();
-        if (!settings.inventoryValue || !onTryCity() || client.player == null) return;
+        if (!settings.inventoryValue || settings.pvpMode || !onTryCity() || client.player == null) return;
         String title = screen.getTitle().getString().toLowerCase(Locale.ROOT);
         if (title.contains("duell") || title.contains("duel")) return;
         double own = 0;
@@ -3378,7 +3387,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.33.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.34.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3439,7 +3448,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.33.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.34.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
