@@ -255,7 +255,7 @@ final class Extras {
         }
     }
 
-    private static void newDay() {
+    static void newDay() {
         String today = LocalDate.now(ZoneId.of("Europe/Berlin")).toString();
         if (today.equals(TryCore.settings.salesDay)) return;
         TryCore.settings.salesDay = today;

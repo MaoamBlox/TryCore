@@ -1,0 +1,924 @@
+package net.trycore;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Das Menü als aufgeschlagenes Buch. Reines Zeichnen ohne Minecraft-Klassen: was gezeichnet wird,
+ * geht an einen Canvas, Werte kommen aus Data, Klicks werden als Name zurückgemeldet.
+ * Alle Maße sind "Buch-Pixel" auf einer Fläche von 640 x 360.
+ */
+final class Book {
+    interface Canvas {
+        void fill(int x1, int y1, int x2, int y2, int color);
+        void text(String text, int x, int y, int color);
+        int width(String text);
+        /** Bild aus Minecraft (z. B. "item/bell"), w x h Buch-Pixel groß, mit Tönung. */
+        void texture(String path, int x, int y, int w, int h, int tint);
+        /** Das Buch selbst. */
+        void background();
+        /** Echtes Item nach ID oder angezeigtem Namen. */
+        void item(String name, int x, int y);
+        void push(float x, float y, float degrees, float scale);
+        void pop();
+    }
+
+    record Line(String icon, String name, String value) {}
+
+    record Gear(String icon, double left) {}      // left < 0: leerer Platz
+
+    static final class Data {
+        boolean german = true;
+        int tab;
+        String player = "Spieler";
+        // Preise
+        boolean priceWindow, sold24, history;
+        int priceSize = 100;
+        String chartItem = "", chartName = "", chartPrice = "";
+        double[] chart = new double[0];
+        // Handel
+        boolean inventoryValue, alarms, tracker, payConfirm;
+        String payLimit = "500k";
+        List<Line> soldToday = new ArrayList<>();
+        String soldSum = "$0";
+        List<Line> targets = new ArrayList<>();
+        double goalPart;
+        String goalText = "";
+        // PvP
+        boolean pvpMode, totemLock, totemCounter, ring, pop, armorWarn, toolWarn, dropGuard, effectTimer;
+        int armorPercent = 10;
+        List<Gear> gear = new ArrayList<>();
+        String repair = "";
+        int totems, kills;
+        double health = 1;
+        // Chat
+        boolean chatSplit, timestamps, msgSound, quickReply;
+        int chatSize = 100;
+        String tone = "", clock = "19:48";
+        List<String> privateLines = new ArrayList<>();
+        boolean canAccept;
+        // Allgemein
+        String colour = "#2E86FF", shareStatus = "", version = "", newest = "";
+        boolean joinAnim, updateHint;
+        int bookSize = 100, backupDays;
+        // Extras
+        boolean nameAlarm, crosshair, outline;
+        List<String> notes = new ArrayList<>(), commands = new ArrayList<>();
+        String crossPixels = "";
+        int crossColor = 0x00FF88;
+        // Statistik und Orders
+        int days = 1;
+        String earned = "$0", spent = "$0", balance = "+$0";
+        boolean plus = true;
+        double[] in = new double[7], out = new double[7];
+        String[] dayLabels = new String[7];
+        String[] income = {"$0", "$0", "$0"}, costs = {"$0", "$0", "$0", "$0"};
+        String delivered = "0", received = "$0";
+        int kinds, page, pages = 1, filled;
+        List<Line> orders = new ArrayList<>();
+        boolean sure;
+        // Willkommen zurück
+        boolean welcome, hasReport;
+        int awayMinutes = 5;
+        List<Line> report = new ArrayList<>();
+        long awayFor;
+        String playTime = "0 min";
+    }
+
+    static final int[] SWATCHES = {0x2E86FF, 0x8C2A35, 0x2F9D55, 0xA855F7, 0xE6A23C, 0xE0559A, 0x35C4C4};
+    static final String[] TREASURES = {"diamond", "emerald", "gold_ingot", "iron_ingot", "redstone", "lapis_lazuli"};
+    private static final int BX = 84, BY = 8, BW = 492, PX = 96, PY = 18, PW = 468, PH = 322;
+    private static final int MID = PX + PW / 2, LX = PX + 18, RX = MID + 18, CW = PW / 2 - 36;
+    private static final int LC = PX + PW / 4, RC = MID + PW / 4;
+    private static final int INK = 0xFF33241A, SOFT = 0xFF8B7355, RED = 0xFF9C2F2A, LINE = 0xFFD3BD8E,
+            CREAM = 0xFFFBEECB, SAND = 0xFFF0D9A0, GOOD = 0xFF8FF5B8, BAD = 0xFFFF8A7A, GOLD = 0xFFE6BD55,
+            WINE = 0xFF4A1822, DARKGREEN = 0xFF2F7D4F, BROWN = 0xFF8A6420, TAG = 0xFFFFF6DC;
+    private static final String[] TAB_ICONS = {"name_tag", "emerald", "diamond_sword", "writable_book", "comparator",
+            "nether_star", "filled_map", "bundle", "oak_door"};
+    private static final int[] TAB_COLOURS = {0xFF7D8F5A, 0xFF3F7D63, 0xFF9C2F2A, 0xFF4A6A8F, 0xFF7A6A55,
+            0xFF6E5187, 0xFFB08A3E, 0xFF8C5A36, 0xFF5D6B6B};
+
+    private final Canvas c;
+    private final Data d;
+    private final int mx, my;
+    /** Was unter der Maus liegt (null = nichts) und dessen Erklärung. */
+    String hit;
+    String[] tip;
+
+    Book(Canvas canvas, Data data, int mouseX, int mouseY) {
+        c = canvas;
+        d = data;
+        mx = mouseX;
+        my = mouseY;
+    }
+
+    private String t(String de, String en) {
+        return d.german ? de : en;
+    }
+
+    void draw() {
+        c.background();
+        tabs();
+        switch (d.tab) {
+            case 1 -> trade();
+            case 2 -> pvp();
+            case 3 -> chat();
+            case 4 -> general();
+            case 5 -> extras();
+            case 6 -> statistics();
+            case 7 -> orders();
+            case 8 -> comeback();
+            default -> prices();
+        }
+        center(LC, PY + PH - 13, String.valueOf(d.tab * 2 + 1), SOFT);
+        center(RC, PY + PH - 13, String.valueOf(d.tab * 2 + 2), SOFT);
+        c.texture("item/feather", PX + PW - 31, PY + 5, 32, 32, 0x6E000000);
+        c.texture("item/feather", PX + PW - 34, PY + 1, 32, 32, -1);
+        // Lesezeichen zum Schließen, oben links über dem Buch
+        boolean close = over(BX + 6, BY - 8, 14, 12, "close", t("Buch schließen", "Close the book"));
+        cut(BX + 6, BY - 8, 14, 12, close ? 0xFFC4564A : RED, 2);
+        text("x", BX + 10, BY - 6, CREAM);
+    }
+
+    private void tabs() {
+        String[] names = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General"),
+                "Extras", t("Statistik", "Statistics"), "Orders", t("Willkommen zurück", "Welcome back")};
+        for (int i = 0; i < names.length; i++) {
+            int y = BY + 16 + i * 30, w = i == d.tab ? 34 : 24, x = BX + BW;
+            boolean hover = over(x, y, w, 26, "tab:" + i, names[i]);
+            if (hover && i != d.tab) w = 28;
+            fill(x, y + 2, w - 2, 26, 0x6E000000);
+            fill(x, y, w - 3, 26, TAB_COLOURS[i]);
+            fill(x + w - 3, y + 1, 1, 24, TAB_COLOURS[i]);
+            fill(x + w - 2, y + 2, 1, 22, TAB_COLOURS[i]);
+            fill(x + w - 1, y + 3, 1, 20, TAB_COLOURS[i]);
+            fill(x, y + 1, w - 4, 1, 0x50FFFFFF);
+            item(TAB_ICONS[i], x + w - 22, y + 5);
+        }
+    }
+
+    // ---------- Seiten ----------
+
+    private void prices() {
+        banners(t("Preise", "Prices"), "emerald", t("Fenster", "Window"), "painting");
+        big("diamond", LC - 48, PY + 60, 24);
+        row(LX, 0, "oak_sign", t("Preisfenster", "Price window"), t("Neben dem Inventar", "Next to inventory"),
+                "priceWindow", t("Sell-Preis, Verkäufe und Preisverlauf.", "Sell price, sales and history."));
+        seal(LX, 0, d.priceWindow);
+        row(LX, 1, "gold_ingot", t("Verkauft 24 h", "Sold 24 h"), t("Zeile im Fenster", "Line in window"),
+                "sold24", t("Wie oft das Item verkauft wurde.", "How often the item was sold."));
+        seal(LX, 1, d.sold24);
+        tag(LX, 1, t("Verkauft 24 h", "Sold 24 h"), "24h", BROWN);
+        row(LX, 2, "clock_00", t("Letzte Preise", "Recent prices"), t("Mit Datum anzeigen", "Show with date"),
+                "history", t("Die drei letzten Preise mit Datum.", "The last three prices with date."));
+        seal(LX, 2, d.history);
+
+        row(RX, 0, "painting", t("Größe", "Size"), t("Preisfenster: ", "Window: ") + d.priceSize + " %",
+                "size:0", t("Klick: wieder 100 %", "Click: back to 100 %"));
+        int x = button(RX + CW, rowY(0) + 5, "+", "size:+", t("Größer", "Larger"));
+        button(x - 3, rowY(0) + 5, "-", "size:-", t("Kleiner", "Smaller"));
+        row(RX, 1, "compass_00", t("Position", "Position"), t("Fenster ziehen", "Drag window"),
+                "movePrice", t("Wohin das Preisfenster soll.", "Where the price window goes."));
+        x = button(RX + CW, rowY(1) + 5, t("Ziehen", "Drag"), "movePrice", t("Fenster verschieben", "Move it"));
+        button(x - 3, rowY(1) + 5, t("Links", "Left"), "priceLeft", t("Wieder nach links", "Back to the left"));
+
+        panel(RX, PY + 128, 100, t("Preisverlauf", "Price history"), true);
+        if (!d.chartItem.isEmpty()) c.item(d.chartItem, RX + 8, PY + 138);
+        text(clip(d.chartName, 120), RX + 28, PY + 142, CREAM);
+        textRight(d.chartPrice, RX + CW - 8, PY + 142, GOOD);
+        for (int k = 0; k < 4; k++) fill(RX + 10, PY + 164 + k * 17, CW - 19, 1, 0xFF6E2C38);
+        if (d.chart.length < 2) {
+            center(RX + CW / 2, PY + 190, t("Noch keine Daten", "No data yet"), SAND);
+        } else {
+            double min = d.chart[0], max = d.chart[0];
+            for (double v : d.chart) {
+                min = Math.min(min, v);
+                max = Math.max(max, v);
+            }
+            int lastX = 0, lastY = 0;
+            for (int i = 0; i < d.chart.length; i++) {
+                int px = RX + 12 + i * (CW - 24) / (d.chart.length - 1);
+                int py = max == min ? PY + 190 : (int) Math.round(PY + 216 - (d.chart[i] - min) / (max - min) * 48);
+                if (i > 0) line(lastX, lastY, px, py, 0xFF4FD98A, 2);
+                lastX = px;
+                lastY = py;
+            }
+            for (int i = 0; i < d.chart.length; i++) {
+                int px = RX + 12 + i * (CW - 24) / (d.chart.length - 1);
+                int py = max == min ? PY + 190 : (int) Math.round(PY + 216 - (d.chart[i] - min) / (max - min) * 48);
+                fill(px - 1, py - 1, 4, 4, GOLD);
+            }
+        }
+        sticky(LC, PY + 170, t("Erst gucken,", "Look first,"), t("dann verkaufen!", "then sell!"));
+        stamp(LX + 100, PY + 236, "TRYCITY");
+        for (int k = 0; k < TREASURES.length; k++) {
+            over(LX + 6 + k * 30, PY + 270, 24, 24, "treasure:" + k, (String[]) null);
+            cut(LX + 6 + k * 30, PY + 270, 24, 24, 0xFFD9C494, 4);
+            item(TREASURES[k], LX + 10 + k * 30, PY + 274);
+        }
+        text(t("meine Schätze", "my treasures"), LX + 40, PY + 297, SOFT);
+        slip(RX + 20, PY + 252, t("Kurve hoch = gut!", "Line up = good!"), "emerald", 0xFFD9EFD2, 2.5f);
+        flower("dandelion", "gold_nugget");
+    }
+
+    private void trade() {
+        banners(t("Handel", "Trading"), "emerald", t("Heute", "Today"), "gold_ingot");
+        big("emerald", LC - 48, PY + 70, 24);
+        row(LX, 0, "emerald", t("Inventarwert", "Inventory value"), t("Inventar und Kisten", "Inventory, chests"),
+                "inventoryValue", t("Zeigt, was alles beim Sell wert ist.", "Shows what everything is worth."));
+        seal(LX, 0, d.inventoryValue);
+        row(LX, 1, "bell", t("Preisalarm", "Price alert"), t("Bei Wunschpreis", "At target price"),
+                "alarms", t("Meldet sich, wenn der Sell-Preis", "Tells you when the sell price"),
+                t("dein Ziel erreicht.", "reaches your target."));
+        seal(LX, 1, d.alarms);
+        tag(LX, 1, t("Preisalarm", "Price alert"), "!", 0xFFB0302A);
+        row(LX, 2, "name_tag", t("Verkaufs-Tracker", "Sales tracker"), t("Heute mit /sell", "Today with /sell"),
+                "tracker", t("Zeigt, was du heute verkauft hast.", "Shows what you sold today."));
+        seal(LX, 2, d.tracker);
+        button(LX + CW - 18, rowY(2) + 5, t("Ziehen", "Drag"), "moveTracker", t("Tracker verschieben", "Move it"));
+        row(LX, 3, "diamond", t("Zahl-Bestätigung", "Pay confirm"), t("Bei großen /pay", "For big /pay"),
+                "payLimit", t("Ab diesem Betrag /pay zweimal.", "From this amount send /pay twice."),
+                t("Klick zum Ändern.", "Click to change."));
+        button(LX + CW, rowY(3) + 5, d.payConfirm ? d.payLimit : t("Aus", "Off"), "payLimit",
+                t("Klick zum Ändern", "Click to change"));
+
+        panel(RX, PY + 54, 108, t("Heute verkauft", "Sold today"), true);
+        if (d.soldToday.isEmpty()) center(RX + CW / 2, PY + 90, t("Noch nichts", "Nothing yet"), SAND);
+        for (int k = 0; k < Math.min(4, d.soldToday.size()); k++) {
+            Line line = d.soldToday.get(k);
+            c.item(line.icon(), RX + 8, PY + 64 + k * 20);
+            text(clip(line.name(), CW - 44 - c.width(line.value())), RX + 28, PY + 68 + k * 20, CREAM);
+            textRight(line.value(), RX + CW - 8, PY + 68 + k * 20, GOOD);
+        }
+        fill(RX + 10, PY + 145, CW - 19, 1, GOLD);
+        entry(RX, PY + 149, t("Zusammen", "Total"), d.soldSum, GOLD, CREAM);
+        button(RX + CW - 8, PY + 163, t("Auf 0", "Reset"), "resetSales",
+                t("Zahlen von heute löschen", "Clear today's numbers"));
+
+        panel(RX, PY + 186, 50, t("Wunschpreise", "Target prices"), false);
+        over(RX, PY + 186, CW, 50, "openAlarms", t("Klick: Wunschpreise eintragen", "Click: enter prices"));
+        if (d.targets.isEmpty()) center(RX + CW / 2, PY + 207, t("Hier klicken zum Eintragen", "Click to add"), SOFT);
+        for (int k = 0; k < Math.min(2, d.targets.size()); k++) {
+            Line line = d.targets.get(k);
+            text(clip(line.name(), CW - 30 - c.width(line.value())), RX + 10, PY + 197 + k * 18, INK);
+            textRight(line.value(), RX + CW - 10, PY + 197 + k * 18, DARKGREEN);
+        }
+        sticky(LC, PY + 196, t("Vor dem /pay:", "Before /pay:"), t("Name prüfen!", "Check the name!"));
+        over(LX, PY + 244, CW, 20, "goal", t("Tagesziel: ", "Daily goal: ") + d.goalText,
+                t("Klick zum Ändern", "Click to change"));
+        text(t("Ziel heute:", "Goal today:"), LX + 4, PY + 250, INK);
+        cut(LX + 70, PY + 248, 110, 11, BROWN, 2);
+        cut(LX + 71, PY + 249, 108, 9, 0xFFF3E2B4, 2);
+        int part = (int) Math.round(106 * Math.min(1, d.goalPart));
+        if (part > 4) cut(LX + 72, PY + 250, part, 7, DARKGREEN, 2);
+        for (int k = 0; k < 9; k++) item("gold_nugget", LX + 4 + k * 17, PY + 270);
+        text(t("Jeder Coin zählt!", "Every coin counts!"), LX + 40, PY + 292, SOFT);
+        stamp(RX + 112, PY + 244, t("BEZAHLT", "PAID"));
+        slip(RX + 6, PY + 268, t("Nicht alles ausgeben!", "Don't spend it all!"), "gold_ingot", 0xFFF7D9C4, -2);
+        flower("dandelion", "emerald");
+    }
+
+    private void pvp() {
+        banners(t("Kampf", "Combat"), "diamond_sword", t("Schutz", "Safety"), "diamond_chestplate");
+        big("totem_of_undying", RC - 48, PY + 70, 26);
+        big("diamond_sword", LC - 48, PY + 80, 24);
+        String mode = t("PvP-Modus", "PvP mode"), lock = t("Totem-Sperre", "Totem lock"),
+                count = t("Totem-Zähler", "Totem count"), ring = t("Kreis & Totems", "Ring & totems"),
+                pop = t("Pop-Effekte", "Pop effects"), armor = t("Rüstungs-Warnung", "Armor warning"),
+                drop = t("Drop-Schutz", "Drop guard");
+        row(LX, 0, "netherite_sword", mode, t("Preise ausblenden", "Hide prices"), "pvpMode",
+                t("Blendet Preisfenster, Inventarwert", "Hides price window, value"),
+                t("und Verkaufs-Tracker aus.", "and sales tracker."));
+        seal(LX, 0, d.pvpMode);
+        tag(LX, 0, mode, t("NEU", "NEW"), DARKGREEN);
+        row(LX, 1, "totem_of_undying", lock, t("3 Sekunden fest", "Held for 3 s"), "totemLock",
+                t("Totem in der Off-Hand erst nach", "Totem in off hand can only be"),
+                t("3 Sekunden wieder herausnehmbar.", "removed after 3 seconds."));
+        seal(LX, 1, d.totemLock);
+        tag(LX, 1, lock, "3s", 0xFF8C2A35);
+        row(LX, 2, "totem_of_undying", count, t("Anzahl anzeigen", "Show amount"), "moveTotems",
+                t("Zeigt, wie viele Totems du hast.", "Shows your totems."),
+                t("Klick auf den Namen: verschieben", "Click the name to move it"));
+        seal(LX, 2, d.totemCounter, "totemCounter");
+        tag(LX, 2, count, d.totems + "x", BROWN);
+        row(LX, 3, "ender_eye", ring, t("Ring beim Pop", "Ring on pop"), "openRing",
+                t("Klick auf den Namen: einstellen", "Click the name to set up"));
+        seal(LX, 3, d.ring, "ring");
+        tag(LX, 3, ring, "PvP", 0xFF6E4A8F);
+        row(LX, 4, "firework_star", pop, t("Farben wählen", "Pick colours"), "openPop",
+                t("Klick auf den Namen: Farben wählen", "Click the name for colours"));
+        seal(LX, 4, d.pop, "pop");
+        tag(LX, 4, pop, t("bunt", "fun"), 0xFF3D5F8C);
+
+        row(RX, 0, "diamond_chestplate", armor, t("Unter ", "Below ") + d.armorPercent + " %", "armorPercent",
+                t("Klick auf den Namen: Grenze ändern", "Click the name to change limit"));
+        seal(RX, 0, d.armorWarn, "armorWarn");
+        tag(RX, 0, armor, "!", 0xFFB0302A);
+        row(RX, 1, "iron_pickaxe", t("Werkzeug-Warnung", "Tool warning"), t("Fast kaputt", "Almost broken"),
+                "toolWarn", t("Hotbar und Off-Hand, gleiche Grenze.", "Hotbar and off hand, same limit."));
+        seal(RX, 1, d.toolWarn);
+        row(RX, 2, "hopper", drop, t("Zweimal drücken", "Press twice"), "openDrop",
+                t("Klick auf den Namen: Items wählen", "Click the name to pick items"));
+        seal(RX, 2, d.dropGuard, "dropGuard");
+        tag(RX, 2, drop, "2x", 0xFF3D5F8C);
+        row(RX, 3, "experience_bottle", t("Effekt-Timer", "Effect timer"), t("Restzeit anzeigen", "Show time left"),
+                "moveEffects", t("Klick auf den Namen: Ort und Größe", "Click the name: place and size"));
+        seal(RX, 3, d.effectTimer, "effectTimer");
+
+        sticky(LC - 22, PY + PH - 90, t("Vor dem Kampf:", "Before a fight:"), t("PvP-Modus an!", "PvP mode on!"));
+        panel(RX, PY + 199, 61, t("Deine Ausrüstung", "Your gear"), true);
+        int step = (CW - 12) / 5, worst = -1;
+        for (int k = 0; k < 5; k++) {
+            int x = RX + 6 + k * step + (step - 22) / 2, y = PY + 213;
+            cut(x, y, 22, 22, 0xFFC9A045, 2);
+            cut(x + 1, y + 1, 20, 20, 0xFFF3E2B4, 2);
+            if (k == 4) {
+                item("totem_of_undying", x + 3, y + 3);
+                center(x + 11, y + 27, String.valueOf(d.totems), CREAM);
+                continue;
+            }
+            Gear gear = k < d.gear.size() ? d.gear.get(k) : null;
+            if (gear == null || gear.left() < 0) continue;
+            c.item(gear.icon(), x + 3, y + 3);
+            int colour = gear.left() > .5 ? 0xFF4FD98A : gear.left() * 100 > d.armorPercent ? GOLD : 0xFFFF5A4A;
+            fill(x + 1, y + 27, 20, 4, 0xFF20080C);
+            fill(x + 1, y + 27, Math.max(1, (int) Math.round(19 * gear.left())) + 1, 3, colour);
+            center(x + 11, y + 36, Math.round(gear.left() * 100) + "%",
+                    gear.left() * 100 > d.armorPercent ? SAND : BAD);
+            if (gear.left() * 100 <= d.armorPercent && worst < 0) worst = k;
+        }
+        if (worst >= 0) {
+            int x = RX + 6 + worst * step + (step - 22) / 2;
+            oval(x + 11, PY + 229, 17, 20, 0xFFFF5A4A);
+            text(d.repair, RX + 18, PY + 265, 0xFFB0302A);
+        } else {
+            text(t("Alles noch heil!", "All in one piece!"), RX + 18, PY + 265, DARKGREEN);
+        }
+        over(LX, PY + 275, 150, 16, "kills", t("Gezählt: Spieler, die kurz nach", "Counted: players who die shortly"),
+                t("deinem Schlag sterben.", "after your hit."));
+        String head = t("Kills heute:", "Kills today:");
+        text(head, LX + 4, PY + 279, INK);
+        int tx = LX + 8 + c.width(head);
+        if (d.kills > 15) {
+            text(String.valueOf(d.kills), tx, PY + 279, RED);
+        } else {
+            for (int group = 0; group * 5 < d.kills; group++) {
+                int n = Math.min(5, d.kills - group * 5);
+                for (int k = 0; k < Math.min(4, n); k++) {
+                    line(tx + group * 20 + k * 3, PY + 279, tx + group * 20 + k * 3 - 1, PY + 286, INK, 1);
+                }
+                if (n == 5) line(tx + group * 20 - 2, PY + 285, tx + group * 20 + 11, PY + 280, 0xFFB0302A, 1);
+            }
+            if (d.kills == 0) text("0", tx, PY + 279, INK);
+        }
+        stamp(LX + 128, PY + PH - 68, "TRYCITY");
+        hearts(LX + 4, PY + 294);
+        text(t("bleib am Leben!", "stay alive!"), LX + 100, PY + 295, SOFT);
+        slip(RX + 40, PY + 272, t("Gaps einpacken!", "Pack gaps!"), "golden_apple", 0xFFF7D9C4, 2.5f);
+        flower("poppy", "ender_pearl");
+    }
+
+    private void chat() {
+        banners("Chat", "writable_book", t("Post", "Mail"), "paper");
+        row(LX, 0, "writable_book", t("Privater Chat", "Private chat"), t("MSG und TPA extra", "MSG and TPA apart"),
+                "chatSplit", t("Sie verschwinden aus dem normalen Chat.", "They leave the normal chat."));
+        seal(LX, 0, d.chatSplit);
+        row(LX, 1, "compass_00", t("Größe & Ort", "Size & place"), t("Chat: ", "Chat: ") + d.chatSize + " %",
+                "moveChat", t("Größe und Platz vom extra Chat.", "Size and place of the chat."));
+        int x = button(LX + CW, rowY(1) + 5, t("Ziehen", "Drag"), "moveChat", t("Verschieben", "Move"));
+        x = button(x - 2, rowY(1) + 5, "+", "chat:+", t("Größer", "Larger"));
+        button(x - 2, rowY(1) + 5, "-", "chat:-", t("Kleiner", "Smaller"));
+        row(LX, 2, "clock_00", t("Zeitstempel", "Timestamps"), t("Uhrzeit anzeigen", "Show the time"),
+                "timestamps", t("Zeigt die Uhrzeit vor Nachrichten.", "Shows the time before messages."));
+        seal(LX, 2, d.timestamps);
+        tag(LX, 2, t("Zeitstempel", "Timestamps"), d.clock, BROWN);
+
+        row(RX, 0, "bell", t("MSG-Ton", "MSG sound"), d.tone, "nextTone",
+                t("Klick auf den Namen: nächster Ton", "Click the name: next sound"));
+        seal(RX, 0, d.msgSound, "msgSound");
+        row(RX, 1, "feather", t("Schnell antworten", "Quick reply"), t("MSG anklicken", "Click a MSG"),
+                "quickReply", t("Chat öffnen und MSG anklicken.", "Open chat and click a MSG."));
+        seal(RX, 1, d.quickReply);
+        row(RX, 2, "barrier", t("Ignorier-Liste", "Ignore list"), t("Spieler ausblenden", "Hide players"),
+                "openIgnore", t("Chat, MSGs und TPAs ausblenden.", "Hide chat, MSGs and TPAs."));
+        button(RX + CW, rowY(2) + 5, t("Ändern", "Edit"), "openIgnore", t("Liste ändern", "Edit list"));
+
+        panel(RX, PY + 164, 70, t("Privat", "Private"), true);
+        if (d.privateLines.isEmpty()) {
+            center(RX + CW / 2, PY + 195, t("Noch keine Nachrichten", "No messages yet"), SAND);
+        }
+        for (int k = 0; k < Math.min(3, d.privateLines.size()); k++) {
+            text(clip(d.privateLines.get(k), CW - 16), RX + 8, PY + 175 + k * 13, k % 2 == 0 ? CREAM : SAND);
+        }
+        if (d.canAccept) {
+            button(RX + CW - 8, PY + 212, t("Annehmen", "Accept"), "accept", t("TPA annehmen", "Accept TPA"));
+        }
+        sticky(LC, PY + 170, t("Nett bleiben,", "Be kind,"), t("auch im Chat!", "in chat too!"));
+        String[][] things = {{"paper", t("Briefe", "Letters")}, {"ink_sac", t("Tinte", "Ink")},
+                {"feather", t("Feder", "Quill")}};
+        for (int k = 0; k < 3; k++) {
+            item(things[k][0], LX + 10 + k * 62, PY + 240);
+            center(LX + 18 + k * 62, PY + 258, things[k][1], SOFT);
+        }
+        stamp(LX + 110, PY + 276, t("ZUGESTELLT", "DELIVERED"));
+        text(t("Grüße an Dee!", "Hi Dee!"), LX + 4, PY + 284, INK);
+        slip(RX + 30, PY + 250, t("Antwort nicht vergessen!", "Don't forget to reply!"), "writable_book",
+                0xFFD8E6F5, 2);
+        flower("cornflower", "paper");
+    }
+
+    private void general() {
+        banners(t("Allgemein", "General"), "comparator", t("Mehr", "More"), "nether_star");
+        row(LX, 0, "paper", t("Nachrichten", "Messages"), t("Fenster für MSGs", "Window for MSGs"), "openMessages",
+                t("Geht auch mit der Nachrichten-Taste.", "Also on the messages key."));
+        button(LX + CW, rowY(0) + 5, t("Öffnen", "Open"), "openMessages", null);
+        row(LX, 1, "brush", t("Deine Farbe", "Your colour"), d.colour, "openColour",
+                t("Farbe für Anzeigen und Begrüßung.", "Colour for HUD and join animation."));
+        int x = button(LX + CW, rowY(1) + 5, t("Ändern", "Change"), "openColour", null);
+        fill(x - 18, rowY(1) + 5, 14, 14, BROWN);
+        fill(x - 17, rowY(1) + 6, 12, 12, 0xFF000000 | Integer.parseInt(d.colour.substring(1), 16));
+        row(LX, 2, "firework_rocket", t("Begrüßung", "Join animation"), t("Animation beim Joinen", "When joining"),
+                "preview", t("Klick auf den Namen: ansehen", "Click the name to preview"));
+        seal(LX, 2, d.joinAnim, "joinAnim");
+
+        row(RX, 0, "map", t("Teilen", "Share"), d.shareStatus.isEmpty() ? t("Zwischenablage", "Clipboard")
+                : d.shareStatus, "share", t("Ohne Notizen und Schnellbefehle.", "Without notes and commands."),
+                t("Import: Text vorher kopieren.", "Import: copy the text first."));
+        x = button(RX + CW, rowY(0) + 5, "Export", "export", null);
+        button(x - 3, rowY(0) + 5, "Import", "import", null);
+        row(RX, 1, "nether_star", t("Update-Hinweis", "Update notice"),
+                d.newest.isEmpty() ? "Version " + d.version : t("Neu: ", "New: ") + d.newest, "updateHint",
+                t("Sagt beim Joinen Bescheid.", "Tells you on join."));
+        seal(RX, 1, d.updateHint);
+        if (!d.newest.isEmpty()) tag(RX, 1, t("Update-Hinweis", "Update notice"), t("NEU", "NEW"), DARKGREEN);
+        row(RX, 2, "painting", t("Buch-Größe", "Book size"), d.bookSize + " %", "book:0",
+                t("Klick: wieder 100 %", "Click: back to 100 %"));
+        x = button(RX + CW, rowY(2) + 5, "+", "book:+", t("Größer", "Larger"));
+        button(x - 3, rowY(2) + 5, "-", "book:-", t("Kleiner", "Smaller"));
+
+        panel(LX, PY + 164, 54, t("Lieblingsfarben", "Favourite colours"), false);
+        for (int k = 0; k < SWATCHES.length; k++) {
+            boolean hover = over(LX + 10 + k * 24, PY + 180, 19, 19, "swatch:" + k, (String[]) null);
+            cut(LX + 10 + k * 24, PY + 180, 19, 19, hover ? GOLD : BROWN, 5);
+            cut(LX + 12 + k * 24, PY + 182, 15, 15, 0xFF000000 | SWATCHES[k], 4);
+        }
+        panel(RX, PY + 164, 70, t("Sicherung", "Backup"), true);
+        item("ender_eye", RX + 8, PY + 172);
+        text(t("Läuft automatisch", "Runs by itself"), RX + 28, PY + 176, GOOD);
+        entry(RX, PY + 192, t("Ordner", "Folder"), "TryCore-Sicherung", SAND, CREAM);
+        entry(RX, PY + 205, t("Tageskopien", "Daily copies"), String.valueOf(d.backupDays), SAND, CREAM);
+        entry(RX, PY + 218, t("Neuinstallation", "Reinstall"), t("kommt zurück", "restored"), SAND, CREAM);
+        sticky(LC, PY + 234, t("Mach das Buch", "Make this book"), t("zu deinem!", "yours!"));
+        String[] row = {"brush", "map", "paper", "clock_00", "compass_00"};
+        for (int k = 0; k < 10; k++) item(row[k % 5], LX + 4 + k * 18, PY + 284);
+        stamp(RX + 110, PY + 244, t("GESICHERT", "SAVED"));
+        slip(RX + 8, PY + 268, t("Nichts geht verloren!", "Nothing gets lost!"), "book", 0xFFD9EFD2, -2);
+        flower("poppy", "nether_star");
+    }
+
+    private void extras() {
+        banners("Extras", "nether_star", t("Werkzeug", "Tools"), "spyglass");
+        row(LX, 0, "bell", t("Namens-Alarm", "Name alert"), t("Ton bei deinem Namen", "Sound on your name"),
+                "openWords", t("Klick auf den Namen: mehr Wörter", "Click the name for more words"));
+        seal(LX, 0, d.nameAlarm, "nameAlarm");
+        row(LX, 1, "spyglass", t("Chat-Suche", "Chat search"), t("Alte Nachrichten", "Old messages"),
+                "openSearch", t("Sucht im Chat seit dem Start.", "Searches the chat since start."));
+        button(LX + CW, rowY(1) + 5, t("Öffnen", "Open"), "openSearch", null);
+        row(LX, 2, "book", t("Notizblock", "Notepad"), t("12 Zeilen", "12 lines"), "openNotes",
+                t("Wird automatisch gespeichert.", "Saved automatically."));
+        button(LX + CW, rowY(2) + 5, t("Öffnen", "Open"), "openNotes", null);
+        row(RX, 0, "redstone", t("Schnellbefehle", "Quick commands"), t("8 eigene Tasten", "8 own keys"),
+                "openCommands", t("Befehle auf Tasten legen.", "Put commands on keys."));
+        button(RX + CW, rowY(0) + 5, t("Öffnen", "Open"), "openCommands", null);
+        row(RX, 1, "arrow", t("Fadenkreuz", "Crosshair"), t("Selbst gemalt", "Painted by you"), "openLook",
+                t("Klick auf den Namen: malen", "Click the name to paint"));
+        seal(RX, 1, d.crosshair, "crosshair");
+        row(RX, 2, "item_frame", t("Block-Umriss", "Block outline"), t("Farbiger Rahmen", "Coloured frame"),
+                "openLook2", t("Klick auf den Namen: Farbe", "Click the name for colour"));
+        seal(RX, 2, d.outline, "outline");
+
+        panel(LX, PY + 164, 72, t("Notizen", "Notes"), false);
+        over(LX, PY + 164, CW, 72, "openNotes", (String[]) null);
+        for (int k = 0; k < 3; k++) {
+            String note = k < d.notes.size() ? d.notes.get(k) : "";
+            text(clip(note, CW - 20), LX + 10, PY + 177 + k * 16, INK);
+            fill(LX + 8, PY + 187 + k * 16, CW - 15, 1, LINE);
+        }
+        panel(RX, PY + 164, 72, t("Dein Fadenkreuz", "Your crosshair"), true);
+        over(RX, PY + 164, CW, 72, "openLook", (String[]) null);
+        int n = (int) Math.round(Math.sqrt(d.crossPixels.length()));
+        int left = RX + CW / 2 - n * 3 / 2, top = PY + 201 - n * 3 / 2;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < d.crossPixels.length(); i++) {
+                if (d.crossPixels.charAt(i) != '#') continue;
+                int px = left + i % n * 3, py = top + i / n * 3;
+                if (pass == 0) fill(px - 1, py - 1, 5, 5, 0xFF10200F);
+                else fill(px, py, 3, 3, 0xFF000000 | d.crossColor);
+            }
+        }
+        int x = LX + 4;
+        for (int k = 0; k < Math.min(3, d.commands.size()); k++) {
+            String command = clip(d.commands.get(k), 52);
+            int w = c.width(command) + 10;
+            over(x, PY + 252, w, 14, "openCommands", (String[]) null);
+            cut(x, PY + 252, w, 14, BROWN, 3);
+            text(command, x + 5, PY + 255, TAG);
+            x += w + 6;
+        }
+        text(t("Taste drücken = Befehl", "Press key = command"), LX + 4, PY + 272, SOFT);
+        stamp(LX + 130, PY + 278, "EXTRA");
+        slip(RX + 24, PY + 256, t("Bau dir dein Kreuz!", "Build your cross!"), "arrow", 0xFFF7D9C4, 2);
+        flower("allium", "redstone");
+    }
+
+    private void ranges() {
+        String[] names = {t("Heute", "Today"), t("7 Tage", "7 days"), t("30 Tage", "30 days")};
+        int[] days = {1, 7, 30};
+        for (int k = 0; k < 3; k++) {
+            int x = LX + k * 62;
+            boolean hover = over(x, PY + 46, 58, 15, "days:" + days[k], (String[]) null);
+            cut(x, PY + 46, 58, 15, BROWN, 3);
+            cut(x + 1, PY + 47, 56, 13, d.days == days[k] ? GOLD : hover ? 0xFFFFF0B0 : 0xFFF3E2B4, 2);
+            center(x + 29, PY + 50, names[k], 0xFF3A2414);
+        }
+    }
+
+    private void cards(String[] heads, String[] values, int[] colours) {
+        for (int k = 0; k < 3; k++) {
+            int x = LX + k * 62;
+            cut(x, PY + 68, 58, 32, BROWN, 3);
+            cut(x + 1, PY + 69, 56, 30, WINE, 2);
+            center(x + 29, PY + 74, heads[k], SAND);
+            center(x + 29, PY + 87, clip(values[k], 56), colours[k]);
+        }
+    }
+
+    private void statistics() {
+        banners(t("Statistik", "Statistics"), "filled_map", t("Woher", "Money"), "gold_ingot");
+        ranges();
+        cards(new String[]{t("Verdient", "Earned"), t("Ausgaben", "Spent"), t("Gewinn", "Profit")},
+                new String[]{d.earned, d.spent, d.balance}, new int[]{GOOD, BAD, d.plus ? GOOD : BAD});
+        panel(LX, PY + 114, 112, t("7 Tage", "7 days"), false);
+        double max = 1;
+        for (int k = 0; k < 7; k++) max = Math.max(max, Math.max(d.in[k], d.out[k]));
+        for (int k = 0; k < 7; k++) {
+            int x = LX + 12 + k * 25, base = PY + 208;
+            over(x - 3, PY + 126, 25, 92, "bar", d.dayLabels[k], t("Verdient: ", "Earned: ") + money(d.in[k]),
+                    t("Ausgegeben: ", "Spent: ") + money(d.out[k]));
+            int a = (int) Math.round(d.in[k] / max * 74), b = (int) Math.round(d.out[k] / max * 74);
+            if (d.in[k] > 0) fill(x, base - Math.max(1, a), 9, Math.max(1, a) + 1, 0xFF2F9D55);
+            if (d.out[k] > 0) fill(x + 10, base - Math.max(1, b), 9, Math.max(1, b) + 1, 0xFFB0302A);
+            center(x + 9, base + 5, d.dayLabels[k] == null ? "" : d.dayLabels[k], SOFT);
+        }
+        fill(LX + 8, PY + 209, CW - 15, 1, BROWN);
+        panel(RX, PY + 54, 70, t("Bekommen", "Received"), true);
+        String[] in = {t("Verkauft (/sell)", "Sold (/sell)"), t("Orders beliefert", "Orders delivered"),
+                t("Überweisungen", "Payments")};
+        for (int k = 0; k < 3; k++) entry(RX, PY + 68 + k * 17, in[k], d.income[k], GOOD, CREAM);
+        panel(RX, PY + 142, 88, t("Ausgegeben", "Spent"), true);
+        String[] out = {t("Im Shop gekauft", "Bought in shop"), t("Überweisungen", "Payments"),
+                t("Chunks gekauft", "Chunks bought"), t("Bank-Gebühren", "Bank fees")};
+        for (int k = 0; k < 4; k++) entry(RX, PY + 156 + k * 17, out[k], d.costs[k], BAD, CREAM);
+        sticky(LC, PY + 236, t("Weiter so,", "Keep going,"), d.player + "!");
+        for (int k = 0; k < 12; k++) item(k % 3 == 0 ? "emerald" : "gold_nugget", LX + 2 + k * 15, PY + 282);
+        button(RX + 66, PY + 240, d.sure ? t("Sicher?", "Sure?") : t("Löschen", "Clear"), "clearStats",
+                t("Statistik löschen", "Clear statistics"));
+        stamp(RX + 116, PY + 236, t("GEPRÜFT", "CHECKED"));
+        slip(RX + 8, PY + 266, t("Auktionen zählen nicht", "Auctions not counted"), "paper", 0xFFD8E6F5, -1.5f);
+        flower("dandelion", "gold_ingot");
+    }
+
+    private void orders() {
+        banners("Orders", "bundle", t("Geliefert", "Delivered"), "chest_minecart");
+        ranges();
+        cards(new String[]{t("Abgegeben", "Delivered"), t("Bekommen", "Received"), t("Sorten", "Types")},
+                new String[]{d.delivered, d.received, String.valueOf(d.kinds)}, new int[]{CREAM, GOOD, CREAM});
+        big("bundle", LC - 48, PY + 110, 60);
+        sticky(LC, PY + 140, t("Erst schauen,", "Check first"), t("wer mehr zahlt!", "who pays more!"));
+        for (int k = 0; k < 5; k++) {
+            cut(LX + 10 + k * 35, PY + 200, 26, 26, BROWN, 4);
+            cut(LX + 11 + k * 35, PY + 201, 24, 24, 0xFFF3E2B4, 3);
+            if (k < d.orders.size()) c.item(d.orders.get(k).icon(), LX + 15 + k * 35, PY + 205);
+        }
+        panel(RX, PY + 54, 176, t("Deine Lieferungen", "Your deliveries"), false);
+        if (d.orders.isEmpty()) {
+            center(RX + CW / 2, PY + 136, t("Noch nichts abgegeben", "Nothing delivered yet"), SOFT);
+        }
+        for (int k = 0; k < Math.min(5, d.orders.size()); k++) {
+            Line line = d.orders.get(k);
+            int y = PY + 68 + k * 31;
+            c.item(line.icon(), RX + 8, y);
+            text(clip(line.name(), CW - 48 - c.width(line.value())), RX + 30, y + 4, INK);
+            textRight(line.value(), RX + CW - 10, y + 4, DARKGREEN);
+            if (k < 4) dots(RX + 8, y + 22, CW - 16);
+        }
+        if (d.pages > 1) {
+            button(RX + 24, PY + 236, "<", "page:-", null);
+            text((d.page + 1) + "/" + d.pages, RX + 30, PY + 240, SOFT);
+            button(RX + 70, PY + 236, ">", "page:+", null);
+        }
+        button(RX + CW, PY + 236, d.sure ? t("Sicher?", "Sure?") : t("Löschen", "Clear"), "clearOrders",
+                t("Liste löschen", "Clear the list"));
+        String full = t("Inventar:", "Inventory:");
+        text(full, LX + 4, PY + 252, INK);
+        for (int k = 0; k < 5; k++) {
+            item(k < d.filled ? "chest_minecart" : "minecart", LX + 74 + k * 20, PY + 246);
+        }
+        stamp(LX + 56, PY + 276, t("GELIEFERT", "DELIVERED"));
+        slip(RX + 30, PY + 260, t("Danke für die Order!", "Thanks for the order!"), "bundle", 0xFFF7D9C4, 2);
+        flower("cornflower", "bone");
+    }
+
+    private void comeback() {
+        banners(t("Zurück", "Back"), "oak_door", t("Bericht", "Report"), "written_book");
+        row(LX, 0, "oak_door", t("Bericht", "Report"), t("Nach dem AFK-Stehen", "After being AFK"), "welcome",
+                t("Zeigt Geld, MSGs, TPAs und Orders.", "Shows money, MSGs, TPAs, orders."));
+        seal(LX, 0, d.welcome);
+        row(LX, 1, "clock_00", t("AFK ab", "AFK after"), t("Ohne Maus, Tasten", "No mouse, keys"), "awayMinutes",
+                t("So lange ohne Eingabe gilt als weg.", "This long without input means away."));
+        button(LX + CW, rowY(1) + 5, d.awayMinutes + " min", "awayMinutes", t("Klick zum Ändern", "Change"));
+        row(LX, 2, "written_book", t("Letzter Bericht", "Last report"), d.hasReport
+                ? t("Alles nachlesen", "Read it all") : t("Noch keiner", "None yet"), "openReport",
+                t("Mit allen Nachrichten.", "With all messages."));
+        button(LX + CW, rowY(2) + 5, t("Ansehen", "View"), "openReport", null);
+        big("oak_door", RC - 48, PY + 90, 20);
+        panel(RX, PY + 54, 176, t("Willkommen zurück!", "Welcome back!"), true);
+        if (!d.hasReport) {
+            center(RX + CW / 2, PY + 130, t("Noch kein Bericht.", "No report yet."), SAND);
+        } else {
+            text(t("Du warst ", "You were away ") + d.awayFor + t(" min weg.", " min."), RX + 10, PY + 68, SAND);
+            for (int k = 0; k < d.report.size(); k++) {
+                Line line = d.report.get(k);
+                int y = PY + 84 + k * 24;
+                item(line.icon(), RX + 8, y);
+                text(line.name(), RX + 30, y + 4, CREAM);
+                textRight(line.value(), RX + CW - 10, y + 4, line.value().endsWith("!") ? BAD : GOOD);
+            }
+        }
+        sticky(LC, PY + 170, t("Schön, dass du", "Good to have"), t("wieder da bist!", "you back!"));
+        hearts(LX + 4, PY + 252);
+        text(t("Spielzeit heute:  ", "Played today:  ") + d.playTime, LX + 4, PY + 268, INK);
+        stamp(LX + 110, PY + 282, t("WILLKOMMEN", "WELCOME"));
+        slip(RX + 30, PY + 252, t("Erst mal was essen!", "Eat something first!"), "bread", 0xFFD9EFD2, -2);
+        flower("poppy", "clock_00");
+    }
+
+    // ---------- Bausteine ----------
+
+    private boolean over(int x, int y, int w, int h, String id, String... help) {
+        boolean hover = mx >= x && mx < x + w && my >= y && my < y + h;
+        if (hover) {
+            hit = id;
+            tip = help == null || help.length == 0 || help[0] == null ? null : help;
+        }
+        return hover;
+    }
+
+    private void fill(int x, int y, int w, int h, int colour) {
+        c.fill(x, y, x + w, y + h, colour);
+    }
+
+    /** Rechteck mit abgeschrägten Ecken. */
+    private void cut(int x, int y, int w, int h, int colour, int r) {
+        for (int i = 0; i < h; i++) {
+            int k = Math.max(0, Math.max(r - i, r - (h - 1 - i)));
+            fill(x + k, y + i, w - 2 * k, 1, colour);
+        }
+    }
+
+    private void line(int x1, int y1, int x2, int y2, int colour, int thick) {
+        int steps = Math.max(1, Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)));
+        for (int i = 0; i <= steps; i++) {
+            fill(x1 + Math.round((x2 - x1) * i / (float) steps), y1 + Math.round((y2 - y1) * i / (float) steps),
+                    thick, thick, colour);
+        }
+    }
+
+    private void oval(int cx, int cy, int rx, int ry, int colour) {
+        for (int deg = 10; deg < 350; deg += 3) {
+            double a = Math.toRadians(deg - 60);
+            fill(cx + (int) Math.round(Math.cos(a) * rx), cy + (int) Math.round(Math.sin(a) * ry), 1, 1, colour);
+        }
+    }
+
+    private void dots(int x, int y, int w) {
+        for (int px = 0; px < w; px += 5) fill(x + px, y, 2, 1, LINE);
+    }
+
+    private void text(String s, int x, int y, int colour) {
+        c.text(s, x, y, colour);
+    }
+
+    private void center(int x, int y, String s, int colour) {
+        text(s, x - (c.width(s) - 1) / 2, y, colour);
+    }
+
+    private void textRight(String s, int right, int y, int colour) {
+        text(s, right - c.width(s) + 1, y, colour);
+    }
+
+    private String clip(String s, int width) {
+        while (!s.isEmpty() && c.width(s) > width) s = s.substring(0, s.length() - 1);
+        return s;
+    }
+
+    private void item(String name, int x, int y) {
+        if (name != null) c.texture("item/" + name, x, y, 16, 16, -1);
+    }
+
+    private void big(String name, int x, int y, int alpha) {
+        c.texture("item/" + name, x, y, 96, 96, alpha << 24 | 0xFFFFFF);
+    }
+
+    private void flower(String flower, String deco) {
+        c.push(PX + PW - 30, PY + PH - 36, 28, 1);
+        c.texture("block/" + flower, -13, -12, 32, 32, 0x6E000000);
+        c.texture("block/" + flower, -16, -16, 32, 32, -1);
+        c.pop();
+        c.texture("item/" + deco, MID + 30, PY + PH - 30, 16, 16, 0xBEFFFFFF);
+    }
+
+    private void hearts(int x, int y) {
+        int full = (int) Math.ceil(Math.max(0, Math.min(1, d.health)) * 10);
+        for (int k = 0; k < 10; k++) {
+            c.texture("gui/sprites/hud/heart/container", x + k * 9, y, 9, 9, -1);
+            if (k < full) c.texture("gui/sprites/hud/heart/full", x + k * 9, y, 9, 9, -1);
+        }
+    }
+
+    private void banners(String left, String leftIcon, String right, String rightIcon) {
+        banner(LC, left, leftIcon);
+        banner(RC, right, rightIcon);
+    }
+
+    private void banner(int cx, String label, String icon) {
+        int half = 68, y = PY + 13, h = 24;
+        for (int sx = -1; sx <= 1; sx += 2) {
+            int e = cx + sx * half;
+            // Fahnenenden mit Kerbe
+            for (int row = 0; row <= h; row++) {
+                int notch = Math.round(8 * (1 - Math.abs(row - h / 2f) / (h / 2f)));
+                int from = e - sx * 12, to = e + sx * (16 - notch);
+                fill(Math.min(from, to), y + 5 + row, Math.abs(to - from) + 1, 1, 0xFF5E1822);
+            }
+            for (int i = 0; i <= 12; i++) {
+                int len = 5 - i * 5 / 12;
+                fill(e - sx * i, y + h, 1, len + 1, 0xFF3D1118);
+            }
+        }
+        fill(cx - half, y, half * 2 + 1, h + 1, 0xFF8C2A35);
+        fill(cx - half, y + 2, half * 2 + 1, 1, GOLD);
+        fill(cx - half, y + h - 2, half * 2 + 1, 1, GOLD);
+        fill(cx - half, y, half * 2 + 1, 1, 0xFFB4505A);
+        int w = (c.width(label) - 1) * 2;
+        c.push(cx - w / 2, y + (h - 14) / 2 + 1, 0, 2);
+        c.text(label, 1, 1, 0xFF5E1822);
+        c.text(label, 0, 0, CREAM);
+        c.pop();
+        int reach = Math.min(56, w / 2 + 20);
+        item(icon, cx - reach - 8, PY + 17);
+        item(icon, cx + reach - 8, PY + 17);
+    }
+
+    private static int rowY(int i) {
+        return PY + 49 + i * 35;
+    }
+
+    private void row(int x, int i, String icon, String name, String sub, String id, String... help) {
+        int y = rowY(i);
+        over(x, y - 2, CW + 4, 30, id, help);
+        boolean hover = id.equals(hit);
+        cut(x, y + 1, 24, 24, 0xFFD6C095, 4);
+        cut(x, y, 24, 24, BROWN, 4);
+        cut(x + 1, y + 1, 22, 22, GOLD, 3);
+        cut(x + 3, y + 3, 18, 18, hover ? 0xFFFFF8DC : 0xFFF3E2B4, 2);
+        fill(x + 4, y + 1, 16, 1, 0xFFFFF0B0);
+        item(icon, x + 4, y + 4);
+        text(clip(name, CW - 48), x + 32, y + 3, hover ? RED : INK);
+        text(clip(sub, CW - 32 - subLimit(id)), x + 32, y + 15, SOFT);
+        if (i < (d.tab == 2 && x == LX ? 4 : d.tab == 2 || d.tab == 1 ? 3 : 2)) dots(x + 32, y + 29, CW - 32);
+    }
+
+    /** Platz, den die Knöpfe rechts neben der Beschreibung brauchen. */
+    private int subLimit(String id) {
+        return switch (id) {
+            case "moveChat", "share" -> 88;
+            case "movePrice" -> 82;
+            case "openColour" -> 66;
+            case "openMessages", "openSearch", "openNotes", "openCommands", "openIgnore", "openReport",
+                    "tracker" -> 62;
+            case "size:0", "book:0" -> 36;
+            case "awayMinutes", "payLimit" -> 38;
+            default -> 18;
+        };
+    }
+
+    /** Smaragd als Schalter. Ohne eigenen Namen schaltet ein Klick auf die ganze Zeile. */
+    private void seal(int x, int i, boolean on) {
+        seal(x, i, on, null);
+    }
+
+    private void seal(int x, int i, boolean on, String id) {
+        int cx = x + CW - 7, cy = rowY(i) + 12;
+        if (id != null) over(cx - 11, cy - 11, 22, 22, id, on ? t("An - Klick: aus", "On - click: off")
+                : t("Aus - Klick: an", "Off - click: on"));
+        diamond(cx, cy, 9, 0xFFB8862B);
+        diamond(cx, cy, 8, 0xFFF0D27A);
+        diamond(cx, cy, 6, 0xFF3A2A14);
+        if (!on) return;
+        diamond(cx, cy, 5, 0xFF1F9D55);
+        for (int k = 0; k <= 5; k++) {
+            fill(cx - (5 - k), cy - k, 5 - k, 1, 0xFF8FF5B8);
+            fill(cx, cy - k, 6 - k, 1, 0xFF4FD98A);
+        }
+        fill(cx - 1, cy - 2, 1, 1, 0xFFFFFFFF);
+    }
+
+    private void diamond(int cx, int cy, int r, int colour) {
+        for (int k = -r; k <= r; k++) fill(cx - (r - Math.abs(k)), cy + k, 2 * (r - Math.abs(k)) + 1, 1, colour);
+    }
+
+    private void tag(int x, int i, String name, String label, int colour) {
+        int tx = x + 32 + c.width(name) + 4, w = c.width(label) + 7;
+        if (tx + w > x + CW - 18) return;
+        cut(tx, rowY(i) + 1, w, 11, colour, 2);
+        text(label, tx + 4, rowY(i) + 3, TAG);
+    }
+
+    /** Kleiner Goldknopf, rechtsbündig. Gibt seine linke Kante zurück. */
+    private int button(int right, int y, String label, String id, String help) {
+        int w = c.width(label) + 9, x = right - w;
+        boolean hover = over(x, y, w, 15, id, help);
+        cut(x, y + 1, w, 15, 0xFFCDB684, 3);
+        cut(x, y, w, 15, BROWN, 3);
+        cut(x + 1, y + 1, w - 2, 13, hover ? 0xFFFFE08A : GOLD, 2);
+        fill(x + 3, y + 2, w - 6, 1, 0xFFFFF0B0);
+        text(label, x + 5, y + 4, 0xFF3A2414);
+        return x;
+    }
+
+    private void panel(int x, int y, int h, String title, boolean dark) {
+        cut(x, y + 2, CW, h, 0xFFCDB684, 4);
+        cut(x, y, CW, h, BROWN, 4);
+        cut(x + 1, y + 1, CW - 2, h - 2, GOLD, 3);
+        cut(x + 3, y + 3, CW - 6, h - 6, dark ? WINE : 0xFFFDF6E0, 2);
+        int w = c.width(title) + 9;
+        cut(x + CW / 2 - w / 2, y - 5, w, 11, GOLD, 2);
+        center(x + CW / 2, y - 3, title, 0xFF3A2414);
+    }
+
+    private void entry(int x, int y, String left, String right, int colour, int leftColour) {
+        text(clip(left, CW - 22 - c.width(right)), x + 8, y, leftColour);
+        textRight(right, x + CW - 8, y, colour);
+    }
+
+    /** Eingeklebter Zettel mit Büroklammer. */
+    private void sticky(int cx, int y, String first, String second) {
+        int w = Math.max(c.width(first), c.width(second)) + 29;
+        c.push(cx, y + 18, -2.5f, 1);
+        int x = -w / 2;
+        fill(x + 2, -11, w, 25, 0x3C5A3C14);
+        fill(x, -13, w, 25, 0xFFFBF0B8);
+        center(0, -8, first, RED);
+        center(0, 2, second, INK);
+        fill(-19, -17, 39, 8, 0xAACDBE96);
+        int kx = x + 6, ky = -21, grey = 0xFF8D949E;
+        fill(kx, ky + 4, 1, 17, grey);
+        fill(kx, ky + 20, 8, 1, grey);
+        fill(kx + 7, ky, 1, 21, grey);
+        fill(kx + 2, ky, 6, 1, grey);
+        fill(kx + 2, ky, 1, 16, grey);
+        fill(kx + 2, ky + 15, 4, 1, grey);
+        fill(kx + 5, ky + 5, 1, 11, grey);
+        c.pop();
+    }
+
+    private void slip(int x, int y, String message, String icon, int colour, float degrees) {
+        int w = c.width(message) + 37;
+        c.push(x + w / 2f, y + 13, degrees, 1);
+        int left = -w / 2;
+        fill(left + 2, -9, w - 2, 23, 0x3C5A3C14);
+        fill(left, -11, w - 2, 23, colour);
+        text(message, left + 8, -3, INK);
+        item(icon, left + w - 23, -7);
+        fill(-15, -13, 31, 6, 0xB4CDBE96);
+        c.pop();
+    }
+
+    private void stamp(int x, int y, String label) {
+        int w = c.width(label) + 17;
+        c.push(x + w / 2f, y + 12, -11, 1);
+        int left = -w / 2, red = 0xC8A02822;
+        fill(left, -10, w, 2, red);
+        fill(left, 8, w, 2, red);
+        fill(left, -8, 2, 16, red);
+        fill(left + w - 2, -8, 2, 16, red);
+        text(label, left + 9, -3, 0xDCA02822);
+        c.pop();
+    }
+
+    private String money(double value) {
+        return "$" + String.format(d.german ? Locale.GERMANY : Locale.US, "%,.0f", value);
+    }
+}

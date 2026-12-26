@@ -139,6 +139,21 @@ final class Away {
         }
     }
 
+    static long reportMinutes() {
+        return last.minutes;
+    }
+
+    static List<Book.Line> reportLines() {
+        return List.of(
+                new Book.Line("gold_ingot", t("Verdient", "Earned"), money(last.earned)),
+                new Book.Line("paper", t("Neue MSGs", "New MSGs"), String.valueOf(last.messages.size())),
+                new Book.Line("ender_pearl", t("TPA und Erwähnt", "TPA and mentions"),
+                        String.valueOf(last.requests.size())),
+                new Book.Line("bundle", t("Orders geliefert", "Orders delivered"), last.orderItems + "x"),
+                new Book.Line("chest_minecart", t("Inventar", "Inventory"),
+                        last.inventoryFull ? t("voll!", "full!") : t("frei", "has room")));
+    }
+
     static boolean hasReport() {
         return last != null;
     }

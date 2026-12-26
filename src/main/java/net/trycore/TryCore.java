@@ -145,6 +145,7 @@ public class TryCore implements ClientModInitializer {
         });
         PURPLE = Extras.accent();
         ClientTickEvents.END_CLIENT_TICK.register(Extras::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(Today::tick);
         ClientTickEvents.END_CLIENT_TICK.register(Away::tick);
         ClientTickEvents.END_CLIENT_TICK.register(Sold::tick);
         ClientSendMessageEvents.ALLOW_COMMAND.register(Away::allowCommand);
@@ -658,7 +659,7 @@ public class TryCore implements ClientModInitializer {
             BOX = Extras.mix(0xFF12111A, PINK, 0.10f);
             PANEL = Extras.mix(0xF50A0A10, PINK, 0.05f);
             // Gewählte Fenstergröße, aber nie größer als der Bildschirm
-            float scale = Math.min(settings.menuSize / 100f, Math.min((width - 8f) / PW, (height - 8f) / PH));
+            float scale = Math.min(settings.bookSize / 100f, Math.min((width - 8f) / PW, (height - 8f) / PH));
             float ox = (width - PW * scale) / 2, oy = (height - PH * scale) / 2;
             mx = (mouseX - ox) / scale;
             my = (mouseY - oy) / scale;
@@ -1497,7 +1498,11 @@ public class TryCore implements ClientModInitializer {
         int size = 100;
         double posX = -1;
         double posY = -1;
-        int menuSize = 100;
+        int bookSize = 100;
+        int dayGoal = 10_000;
+        String todayDate = "";
+        int todayKills = 0;
+        long todaySeconds = 0;
         boolean inventoryValue = true;
         boolean alarmsOn = true;
         Map<String, Alarm> alarms = new HashMap<>();
@@ -1622,20 +1627,14 @@ public class TryCore implements ClientModInitializer {
     /** Das Menü auf der Taste <. */
     private static int settingsTab = 0;
 
-    /** Das Menü: links die Kategorien, rechts je Zeile eine Einstellung. */
-    private static final class SettingsScreen extends Screen {
-        private static final int PW = 376, PH = 382;
-        private static final int TEXT = 0xFFF0ECF6;
-        private static final int MX = 56, MW = 314;                 // rechte Spalte
-        private static int ACCENT, BACK, SIDE, ROW, EDGE, DIM, OFF, BUTTON;
-
+    /** Das Menü als Buch. Das Layout steht in Book, hier kommen Zeichnen, Werte und Klicks dazu. */
+    private static final class SettingsScreen extends Screen implements Book.Canvas {
+        private static int statDays = 1;
         private boolean wasDown = true;   // der Klick, der das Menü geöffnet hat, zählt nicht
-        private boolean clicked;
-        private double mx, my;
-        private String[] tip;             // Erklärung zum Feld unter der Maus
-        private int rowY, cursor, textWidth;
-        private String rowSub;
-        private String[] rowHelp;
+        private GuiGraphicsExtractor g;
+        private int orderPage, backupDays = -1;
+        private long confirmUntil;
+        private final Map<String, ItemStack> stacks = new HashMap<>();
 
         SettingsScreen() {
             super(Component.literal(t("TryCore Einstellungen", "TryCore Settings")));
@@ -1646,573 +1645,337 @@ public class TryCore implements ClientModInitializer {
             return false;
         }
 
-        /** Alle Flächen leiten sich von der selbst gewählten Farbe ab. */
-        private static void colors() {
-            ACCENT = Extras.accent();
-            BACK = Extras.mix(0xF7080A10, ACCENT, 0.05f);
-            SIDE = Extras.mix(0xFF05070D, ACCENT, 0.05f);
-            ROW = Extras.mix(0xFF0C0E16, ACCENT, 0.09f);
-            EDGE = Extras.mix(0xFF12141C, ACCENT, 0.26f);
-            DIM = Extras.mix(0xFF868A9C, ACCENT, 0.18f);
-            OFF = Extras.mix(0xFF2E303C, ACCENT, 0.08f);
-            BUTTON = Extras.mix(0xFF131620, ACCENT, 0.30f);
-        }
+        void drawMenu(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+            g = graphics;
+            // Ein Buch-Pixel wird möglichst gleich viele Bildschirmpixel groß, damit nichts verzieht
+            double gui = Minecraft.getInstance().getWindow().getGuiScale();
+            double fit = Math.min(width * gui / 546, height * gui / 356);
+            if (Math.abs(Math.round(fit) - fit) < 0.04) fit = Math.round(fit);
+            double pixels = fit * settings.bookSize / 100.0;
+            if (Math.abs(Math.round(pixels) - pixels) < 0.15 && Math.round(pixels) <= fit) pixels = Math.round(pixels);
+            float scale = (float) (pixels / gui);
+            float ox = (float) (Math.round((width / 2.0 - 352 * scale) * gui) / gui);
+            float oy = (float) (Math.round((height / 2.0 - 181 * scale) * gui) / gui);
+            int mx = (int) Math.floor((mouseX - ox) / scale), my = (int) Math.floor((mouseY - oy) / scale);
 
-        void drawMenu(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-            colors();
-            // Gewählte Fenstergröße, aber nie größer als der Bildschirm
-            float scale = Math.min(settings.menuSize / 100f, Math.min((width - 8f) / PW, (height - 8f) / PH));
-            float ox = (width - PW * scale) / 2, oy = (height - PH * scale) / 2;
-            mx = (mouseX - ox) / scale;
-            my = (mouseY - oy) / scale;
-            boolean down = Keys.leftMouse();
-            clicked = down && !wasDown;
-            wasDown = down;
-            tip = null;
-
+            Book.Data data = data();
             g.nextStratum();
+            g.fill(0, 0, width, height, 0x70000000);
             g.pose().pushMatrix();
             g.pose().translate(ox, oy);
             g.pose().scale(scale, scale);
-            menuScale = scale;
-            menuX = ox;
-            menuY = oy;
-            frame(g);
-            switch (settingsTab) {
-                case 1 -> trade(g);
-                case 2 -> pvp(g);
-                case 3 -> chat(g);
-                case 4 -> general(g);
-                case 5 -> extras(g);
-                case 6 -> statistics(g);
-                case 7 -> orders(g);
-                case 8 -> comeback(g);
-                default -> prices(g);
-            }
+            Book book = new Book(this, data, mx, my);
+            book.draw();
             g.pose().popMatrix();
-            if (tip != null) tooltip(g, mouseX, mouseY);
+
+            String[] tip = book.tip;
+            if (book.hit != null && book.hit.startsWith("treasure:")) {
+                tip = treasure(Book.TREASURES[Integer.parseInt(book.hit.substring(9))]);
+            }
+            if (tip != null) tooltip(tip, mouseX, mouseY);
+            boolean down = Keys.leftMouse();
+            if (down && !wasDown && book.hit != null) click(book.hit);
+            wasDown = down;
         }
 
-        /** Größte Fenstergröße in Prozent, die auf den Bildschirm passt. */
-        private int visibleSize() {
-            return (int) (Math.min((width - 8f) / PW, (height - 8f) / PH) * 100);
-        }
-
-        private void frame(GuiGraphicsExtractor g) {
-            // Weicher Schein um das Fenster
-            round(g, -3, -3, PW + 6, PH + 6, ACCENT & 0x24FFFFFF);
-            round(g, -1, -1, PW + 2, PH + 2, ACCENT & 0x88FFFFFF);
-            round(g, 0, 0, PW, PH, BACK);
-            g.fill(1, 3, 50, PH - 3, SIDE);
-            g.fill(50, 1, 51, PH - 1, EDGE);
-
-            logo(g, 5, 5, 0.26f);
-            String[] icons = {"name_tag", "emerald", "diamond_sword", "writable_book", "comparator", "nether_star",
-                    "filled_map", "bundle", "oak_door"};
-            String[] tabs = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General"),
-                    "Extras", t("Statistik", "Statistics"), "Orders", t("Willkommen zurück", "Welcome back")};
-            for (int i = 0; i < tabs.length; i++) {
-                int y = 43 + i * 33;
-                boolean active = settingsTab == i, hover = over(9, y, 32, 30);
-                if (active) {
-                    round(g, 7, y - 2, 36, 34, ACCENT & 0x40FFFFFF);
-                    round(g, 9, y, 32, 30, ACCENT);
-                } else if (hover) {
-                    round(g, 9, y, 32, 30, ROW);
-                }
-                icon(g, icons[i], 25, y + 15);
-                if (hover) tip = new String[]{tabs[i]};
-                if (hover && clicked) {
-                    settingsTab = i;
-                    clicked = false;
-                }
-            }
-
-            text(g, tabs[settingsTab], MX + 2, 11, 1.5f, TEXT);
-            // Fenstergröße und Schließen
-            cursor = PW - 8;
-            rowY = 6;
-            if (small(g, cursor - 18, 8, t("Menü schließen", "Close menu"))) later(this::onClose);
-            for (int i = -4; i <= 4; i++) {
-                g.fill(cursor - 10 + i, 16 + i, cursor - 8 + i, 18 + i, DIM);
-                g.fill(cursor - 10 + i, 16 - i, cursor - 8 + i, 18 - i, DIM);
-            }
-            int shown = Math.min(settings.menuSize, visibleSize());
-            if (small(g, cursor - 42, 8, t("Fenster größer", "Window larger"))) {
-                settings.menuSize = Math.min(150, settings.menuSize + 10);
-                settings.save();
-            }
-            g.text(font, "+", cursor - 33 - font.width("+") / 2, 13, TEXT);
-            String size = shown + " %";
-            g.text(font, size, cursor - 61 - font.width(size) / 2, 13, DIM);
-            if (small(g, cursor - 100, 8, t("Fenster kleiner", "Window smaller"))) {
-                settings.menuSize = Math.max(50, shown - 10);
-                settings.save();
-            }
-            g.text(font, "-", cursor - 91 - font.width("-") / 2, 13, TEXT);
-        }
-
-        /** Kleines Logo, in der gewählten Farbe. */
+        /** Kleines Logo, in der gewählten Farbe (für das Farb-Menü). */
         static void logo(GuiGraphicsExtractor g, float x, float y, float scale) {
             g.pose().pushMatrix();
             g.pose().translate(x, y);
             g.pose().scale(scale, scale);
-            Compat.blit(g, introTexture("logo_c"), 0, 0, 0f, 0f, 160, 130, 160, 130,
-                    Extras.accent());
-            Compat.blit(g, introTexture("logo_w"), 0, 0, 0f, 0f, 160, 130, 160, 130,
-                    0xFFFFFFFF);
+            Compat.blit(g, introTexture("logo_c"), 0, 0, 0f, 0f, 160, 130, 160, 130, Extras.accent());
+            Compat.blit(g, introTexture("logo_w"), 0, 0, 0f, 0f, 160, 130, 160, 130, 0xFFFFFFFF);
             g.pose().popMatrix();
         }
 
-        // ---------- Kategorie Preise ----------
+        // ---------- Zeichnen ----------
 
-        private void prices(GuiGraphicsExtractor g) {
-            row(g, 0, "oak_sign", t("Preisfenster", "Price window"), t("Neben dem Inventar", "Next to inventory"),
-                    t("Sell-Preis, Verkäufe und Preisverlauf.", "Sell price, sales and history."));
-            if (sw(g, settings.enabled)) {
-                settings.enabled = !settings.enabled;
-                settings.save();
-            }
-            end(g);
-            row(g, 1, "gold_ingot", t("Verkauft 24 h", "Sold 24 h"), t("Zeile im Preisfenster", "Line in price window"),
-                    t("Wie oft das Item verkauft wurde.", "How often the item was sold."));
-            if (sw(g, settings.sold24)) {
-                settings.sold24 = !settings.sold24;
-                settings.save();
-            }
-            end(g);
-            row(g, 2, "clock_00", t("Letzte Preise", "Recent prices"), t("Mit Datum anzeigen", "Show with date"),
-                    t("Die drei letzten Preise mit Datum.", "The last three prices with date."));
-            if (sw(g, settings.history)) {
-                settings.history = !settings.history;
-                settings.save();
-            }
-            end(g);
-            row(g, 3, "painting", t("Größe", "Size"), settings.size + " %",
-                    t("Größe des Preisfensters.", "Size of the price window."));
-            if (btn(g, "100 %", null)) size(100);
-            if (btn(g, " + ", null)) size(settings.size + 10);
-            if (btn(g, " - ", null)) size(settings.size - 10);
-            end(g);
-            row(g, 4, "compass_00", t("Position", "Position"), t("Fenster ziehen", "Drag window"),
-                    t("Wohin das Preisfenster soll.", "Where the price window goes."));
-            if (btn(g, t("Links", "Left"), t("Wieder nach links setzen", "Back to the left"))) {
-                settings.posX = -1;
-                settings.posY = -1;
-                settings.save();
-            }
-            if (btn(g, t("Ziehen", "Drag"), null)) later(() -> openScreen(new MoveScreen()));
-            end(g);
+        @Override
+        public void fill(int x1, int y1, int x2, int y2, int color) {
+            g.fill(x1, y1, x2, y2, color);
         }
 
-        private static void size(int value) {
-            settings.size = Math.max(50, Math.min(150, value));
-            settings.save();
+        @Override
+        public void text(String text, int x, int y, int color) {
+            g.text(font, text, x, y, color, false);
         }
 
-        // ---------- Kategorie Handel ----------
-
-        private void trade(GuiGraphicsExtractor g) {
-            row(g, 0, "emerald", t("Inventarwert", "Inventory value"), t("Inventar und Kisten", "Inventory and chests"),
-                    t("Zeigt, was alles beim Sell wert ist.", "Shows what everything is worth."));
-            if (sw(g, settings.inventoryValue)) {
-                settings.inventoryValue = !settings.inventoryValue;
-                settings.save();
-            }
-            end(g);
-            row(g, 1, "bell", t("Preisalarm", "Price alert"), t("Bei deinem Wunschpreis", "At your target price"),
-                    t("Meldet sich, wenn der Sell-Preis", "Tells you when the sell price"),
-                    t("dein Ziel erreicht.", "reaches your target."));
-            if (sw(g, settings.alarmsOn)) {
-                settings.alarmsOn = !settings.alarmsOn;
-                settings.save();
-            }
-            if (btn(g, t("Preise...", "Prices..."), t("Wunschpreise eintragen", "Enter target prices"))) {
-                later(() -> openScreen(new AlarmScreen()));
-            }
-            end(g);
-            row(g, 2, "name_tag", t("Verkaufs-Tracker", "Sales tracker"), t("Heute mit /sell", "Today with /sell"),
-                    t("Zeigt, was du heute mit", "Shows what you earned"),
-                    t("/sell verdient hast.", "with /sell today."));
-            if (sw(g, settings.salesTracker)) {
-                settings.salesTracker = !settings.salesTracker;
-                settings.save();
-            }
-            if (btn(g, t("Ziehen", "Drag"), t("Tracker verschieben", "Move the tracker"))) {
-                later(() -> openScreen(new Extras.SalesMoveScreen()));
-            }
-            if (btn(g, t("Auf 0", "Reset"), t("Zahlen von heute löschen", "Clear today's numbers"))) {
-                settings.salesMoney = 0;
-                settings.salesItems = 0;
-                settings.salesList.clear();
-                settings.save();
-            }
-            end(g);
-            row(g, 3, "diamond", t("Zahl-Bestätigung", "Pay confirm"), t("Bei großen /pay", "For big /pay"),
-                    t("Ab diesem Betrag musst du /pay", "From this amount on you have"),
-                    t("zweimal abschicken.", "to send /pay twice."));
-            if (sw(g, settings.payConfirm)) {
-                settings.payConfirm = !settings.payConfirm;
-                settings.save();
-            }
-            String limit = settings.payLimit >= 1_000_000 ? settings.payLimit / 1_000_000 + "m"
-                    : settings.payLimit / 1000 + "k";
-            if (btn(g, t("ab ", "from ") + limit, t("Klick zum Ändern", "Click to change"))) {
-                settings.payLimit = switch (settings.payLimit) {
-                    case 100_000 -> 250_000;
-                    case 250_000 -> 500_000;
-                    case 500_000 -> 1_000_000;
-                    case 1_000_000 -> 5_000_000;
-                    default -> 100_000;
-                };
-                settings.save();
-            }
-            end(g);
+        @Override
+        public int width(String text) {
+            return font.width(text);
         }
 
-        // ---------- Kategorie PvP ----------
-
-        private void pvp(GuiGraphicsExtractor g) {
-            row(g, 0, "netherite_sword", t("PvP-Modus", "PvP mode"), t("Preise ausblenden", "Hide prices"),
-                    t("Blendet Preisfenster, Inventarwert", "Hides price window, inventory value"),
-                    t("und Verkaufs-Tracker aus.", "and sales tracker."));
-            if (sw(g, settings.pvpMode)) {
-                settings.pvpMode = !settings.pvpMode;
-                settings.save();
-            }
-            end(g);
-            row(g, 1, "totem_of_undying", t("Totem-Sperre", "Totem lock"), t("3 Sekunden in der Off-Hand", "3 s in off hand"),
-                    t("Ein Totem in der Off-Hand kann man erst", "A totem in your off hand can only be"),
-                    t("nach 3 Sekunden wieder herausnehmen.", "taken out again after 3 seconds."));
-            if (sw(g, settings.totemLock)) {
-                settings.totemLock = !settings.totemLock;
-                settings.save();
-            }
-            end(g);
-            row(g, 2, "totem_of_undying", t("Totem-Zähler", "Totem count"), t("Wie viele du hast", "How many you have"),
-                    t("Zeigt, wie viele Totems du noch hast.", "Shows how many totems you have left."));
-            if (sw(g, settings.totemCounter)) {
-                settings.totemCounter = !settings.totemCounter;
-                settings.save();
-            }
-            if (btn(g, t("Ziehen", "Drag"), null)) later(() -> openScreen(new TotemMoveScreen()));
-            end(g);
-            row(g, 3, "diamond_chestplate", t("Rüstungs-Warnung", "Armor warning"), t("Fast kaputte Rüstung", "Almost broken"),
-                    t("Kleines Symbol am linken Rand.", "Small icon at the left edge."));
-            if (sw(g, settings.armorWarn)) {
-                settings.armorWarn = !settings.armorWarn;
-                settings.save();
-            }
-            if (btn(g, t("ab ", "below ") + settings.armorPercent + " %", t("Klick zum Ändern", "Click to change"))) {
-                settings.armorPercent = settings.armorPercent >= 30 ? 5 : settings.armorPercent + 5;
-                settings.save();
-            }
-            end(g);
-            row(g, 4, "iron_pickaxe", t("Werkzeug-Warnung", "Tool warning"), t("Fast kaputte Werkzeuge", "Almost broken"),
-                    t("Hotbar und Off-Hand. Warnt ab dem", "Hotbar and off hand. Same limit"),
-                    t("gleichen Wert wie bei der Rüstung.", "as the armor warning."));
-            if (sw(g, settings.toolWarn)) {
-                settings.toolWarn = !settings.toolWarn;
-                settings.save();
-            }
-            end(g);
-            row(g, 5, "firework_star", t("Pop-Effekte", "Pop effects"), t("Farben beim Totem-Pop", "Totem pop colours"),
-                    t("Farben für Partikel und Figur.", "Colours for particles and figure."));
-            if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new PopScreen()));
-            end(g);
-            row(g, 6, "ender_eye", t("Kreis & Totems", "Ring & totems"), t("Ring und Haltung", "Ring and pose"),
-                    t("Kreis bei Tod oder Totem-Pop,", "Ring on death or totem pop,"),
-                    t("Totems beim Gegner hochhalten.", "raised totems on enemies."));
-            if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new RingScreen()));
-            end(g);
-            row(g, 7, "experience_bottle", t("Effekt-Timer", "Effect timer"), t("Restzeit der Effekte", "Time left"),
-                    t("Zeigt, wie lange Effekte noch laufen.", "Shows how long effects last."));
-            if (sw(g, settings.effectTimer)) {
-                settings.effectTimer = !settings.effectTimer;
-                settings.save();
-            }
-            if (btn(g, t("Anpassen", "Adjust"), t("Ort und Größe", "Place and size"))) {
-                later(() -> openScreen(new EffectMoveScreen()));
-            }
-            end(g);
-            row(g, 8, "hopper", t("Drop-Schutz", "Drop guard"), t("2x drücken zum Droppen", "Press twice to drop"),
-                    t("Gewählte Items muss man 2x droppen.", "Picked items need two presses."));
-            if (sw(g, settings.dropGuardOn)) {
-                settings.dropGuardOn = !settings.dropGuardOn;
-                settings.save();
-            }
-            if (btn(g, "Items...", t("Items wählen", "Pick items"))) later(() -> openScreen(new DropScreen()));
-            end(g);
+        @Override
+        public void texture(String path, int x, int y, int w, int h, int tint) {
+            Compat.blit(g, Identifier.withDefaultNamespace("textures/" + path + ".png"),
+                    x, y, 0f, 0f, w, h, w, h, tint);
         }
 
-        // ---------- Kategorie Chat ----------
-
-        private void chat(GuiGraphicsExtractor g) {
-            row(g, 0, "writable_book", t("Privater Chat", "Private chat"), t("MSG und TPA rechts extra", "MSG and TPA apart"),
-                    t("Sie verschwinden aus dem normalen Chat.", "They leave the normal chat."),
-                    t("TPA-Knöpfe: Chat öffnen und anklicken.", "TPA buttons: open chat and click."));
-            if (sw(g, settings.chatSplit)) {
-                settings.chatSplit = !settings.chatSplit;
-                settings.save();
-            }
-            end(g);
-            row(g, 1, "compass_00", t("Größe & Ort", "Size & place"), settings.chatSize + " %",
-                    t("Größe und Platz vom extra Chat.", "Size and place of the private chat."));
-            if (btn(g, "Reset", null)) {
-                settings.chatSize = 100;
-                settings.chatX = -1;
-                settings.chatY = -1;
-                settings.save();
-            }
-            if (btn(g, t("Ziehen", "Drag"), null)) later(() -> openScreen(new ChatMoveScreen()));
-            if (btn(g, " + ", null)) {
-                settings.chatSize = Math.min(150, settings.chatSize + 10);
-                settings.save();
-            }
-            if (btn(g, " - ", null)) {
-                settings.chatSize = Math.max(50, settings.chatSize - 10);
-                settings.save();
-            }
-            end(g);
-            row(g, 2, "clock_00", t("Zeitstempel", "Timestamps"), t("Uhrzeit anzeigen", "Show the time"),
-                    t("Zeigt z. B. [19:48] vor Nachrichten.", "Shows e.g. [19:48] before messages."));
-            if (sw(g, settings.chatTimes)) {
-                settings.chatTimes = !settings.chatTimes;
-                settings.save();
-            }
-            end(g);
-            Tone tone = TONES[toneIndex()];
-            row(g, 3, "bell", t("MSG-Ton", "MSG sound"),
-                    (toneIndex() + 1) + "/" + TONES.length + " " + t(tone.de(), tone.en()),
-                    t("Ton bei neuer MSG oder TPA.", "Sound on new MSG or TPA."));
-            if (sw(g, settings.msgSound)) {
-                settings.msgSound = !settings.msgSound;
-                settings.save();
-            }
-            boolean next = btn(g, t("Nächster", "Next"), t("Nächsten Ton wählen", "Pick the next sound"));
-            boolean play = btn(g, t("Hören", "Play"), null);
-            if (next) {
-                settings.msgTone = (toneIndex() + 1) % TONES.length;
-                settings.save();
-            }
-            LocalPlayer player = Minecraft.getInstance().player;
-            if ((next || play) && player != null) playTone(player);
-            end(g);
-            row(g, 4, "feather", t("Schnell antworten", "Quick reply"), t("MSG anklicken", "Click a MSG"),
-                    t("Chat öffnen und MSG im extra", "Open chat and click a MSG"),
-                    t("Chat anklicken.", "in the private chat."));
-            if (sw(g, settings.quickReply)) {
-                settings.quickReply = !settings.quickReply;
-                settings.save();
-            }
-            end(g);
-            row(g, 5, "barrier", t("Ignorier-Liste", "Ignore list"), t("Spieler ausblenden", "Hide players"),
-                    t("Chat, MSGs und TPAs dieser", "Chat, MSGs and TPAs of these"),
-                    t("Spieler siehst du nicht mehr.", "players are hidden."));
-            if (btn(g, t("Bearbeiten", "Edit"), null)) later(() -> openScreen(new Extras.IgnoreScreen()));
-            end(g);
+        @Override
+        public void background() {
+            Compat.blit(g, Identifier.fromNamespaceAndPath("trycore", "textures/gui/book.png"),
+                    0, 0, 0f, 0f, 640, 360, 640, 360);
         }
 
-        // ---------- Kategorie Allgemein ----------
-
-        private void general(GuiGraphicsExtractor g) {
-            row(g, 0, "paper", t("Nachrichten", "Messages"), t("Fenster für MSGs", "Window for MSGs"),
-                    t("Geht auch mit der Nachrichten-Taste.", "Also works with the messages key."));
-            if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new MessengerScreen()));
-            end(g);
-            row(g, 1, "brush", t("Deine Farbe", "Your colour"),
-                    String.format("#%06X", ACCENT & 0xFFFFFF),
-                    t("Farbe für Menü, Fenster und", "Colour for menu, windows"),
-                    t("die Animation beim Joinen.", "and the join animation."));
-            g.fill(cursor - 14, rowY + 10, cursor, rowY + 24, ACCENT);
-            cursor -= 20;
-            if (btn(g, t("Ändern", "Change"), null)) later(() -> openScreen(new MenuColorScreen()));
-            end(g);
-            row(g, 2, "firework_rocket", t("Begrüßung", "Join animation"), t("Beim Joinen auf TryCity", "When joining TryCity"),
-                    t("Die Animation mit dem Logo.", "The logo animation."));
-            if (sw(g, settings.joinAnim)) {
-                settings.joinAnim = !settings.joinAnim;
-                settings.save();
-            }
-            if (btn(g, t("Ansehen", "Preview"), null)) {
-                later(() -> {
-                    openScreen(null);
-                    startIntro();
-                });
-            }
-            end(g);
-            row(g, 3, "map", t("Einstellungen teilen", "Share settings"),
-                    Extras.status.isEmpty() ? t("Über Zwischenablage", "Via clipboard") : Extras.status,
-                    t("Ohne Notizen und Schnellbefehle.", "Without notes and quick commands."),
-                    t("Import: Text vorher mit Strg+C kopieren.", "Import: copy the text first."));
-            if (btn(g, "Import", null)) Extras.importSettings();
-            if (btn(g, "Export", null)) Extras.exportSettings();
-            end(g);
-            row(g, 4, "nether_star", t("Update-Hinweis", "Update notice"),
-                    Away.newest.isEmpty() ? "Version " + Away.VERSION
-                            : t("Neu: ", "New: ") + Away.newest,
-                    t("Sagt beim Joinen Bescheid, wenn es", "Tells you on join when there is"),
-                    t("eine neue TryCore-Version gibt.", "a new TryCore version."));
-            if (sw(g, settings.updateHint)) {
-                settings.updateHint = !settings.updateHint;
-                settings.save();
-            }
-            end(g);
+        @Override
+        public void item(String name, int x, int y) {
+            ItemStack stack = stacks.computeIfAbsent(name, SettingsScreen::find);
+            if (!stack.isEmpty()) g.item(stack, x, y);
         }
 
-        // ---------- Kategorie Extras ----------
-
-        private void extras(GuiGraphicsExtractor g) {
-            row(g, 0, "bell", t("Namens-Alarm", "Name alert"), t("Ton bei deinem Namen", "Sound on your name"),
-                    t("Ton, wenn jemand deinen Namen", "Sound when someone writes"),
-                    t("in den Chat schreibt.", "your name in chat."));
-            if (sw(g, settings.nameAlarm)) {
-                settings.nameAlarm = !settings.nameAlarm;
-                settings.save();
-            }
-            if (btn(g, t("Wörter...", "Words..."), t("Weitere Alarm-Wörter", "More alert words"))) {
-                later(() -> openScreen(new Extras.WordsScreen()));
-            }
-            end(g);
-            row(g, 1, "spyglass", t("Chat-Suche", "Chat search"), t("Alte Nachrichten", "Old messages"),
-                    t("Sucht im Chat seit dem Start.", "Searches the chat since start."));
-            if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new Extras.SearchScreen()));
-            end(g);
-            row(g, 2, "book", t("Notizblock", "Notepad"), t("12 Zeilen", "12 lines"),
-                    t("Wird automatisch gespeichert.", "Saved automatically."));
-            if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new Extras.NotesScreen()));
-            end(g);
-            row(g, 3, "redstone", t("Schnellbefehle", "Quick commands"), t("8 eigene Tasten", "8 own keys"),
-                    t("Befehle auf Tasten legen,", "Put commands on keys,"),
-                    t("z. B. /sell oder /home.", "e.g. /sell or /home."));
-            if (btn(g, t("Öffnen", "Open"), null)) later(() -> openScreen(new Extras.CommandScreen()));
-            end(g);
-            row(g, 4, "arrow", t("Fadenkreuz", "Crosshair"), t("Selbst gemalt", "Painted by you"),
-                    t("Dein eigenes Fadenkreuz.", "Your own crosshair."));
-            if (sw(g, settings.crosshair)) {
-                settings.crosshair = !settings.crosshair;
-                settings.save();
-            }
-            if (btn(g, t("Malen...", "Paint..."), null)) later(() -> openScreen(new LookScreen()));
-            end(g);
-            row(g, 5, "item_frame", t("Block-Umriss", "Block outline"), t("Rahmen um den Block", "Frame around block"),
-                    t("Farbiger Rahmen um den Block,", "Coloured frame around the block"),
-                    t("den du ansiehst.", "you look at."));
-            if (sw(g, settings.blockOutline)) {
-                settings.blockOutline = !settings.blockOutline;
-                settings.save();
-            }
-            if (btn(g, t("Farbe...", "Colour..."), null)) later(() -> openScreen(new LookScreen()));
-            end(g);
+        @Override
+        public void push(float x, float y, float degrees, float scale) {
+            g.pose().pushMatrix();
+            g.pose().translate(x, y);
+            g.pose().rotate((float) Math.toRadians(degrees));
+            g.pose().scale(scale, scale);
         }
 
-        // ---------- Kategorie Statistik ----------
-
-        private void statistics(GuiGraphicsExtractor g) {
-            int[] ranges = {1, 7, 30};
-            String[] names = {t("Heute", "Today"), t("7 Tage", "7 days"), t("30 Tage", "30 days")};
-            for (int i = 0; i < 3; i++) {
-                int x = MX + i * 62;
-                boolean hover = over(x, 34, 58, 16);
-                round(g, x, 34, 58, 16, statDays == ranges[i] ? ACCENT : hover ? BUTTON : ROW);
-                g.text(font, names[i], x + 29 - font.width(names[i]) / 2, 38, TEXT);
-                if (hover && clicked) statDays = ranges[i];
-            }
-            double earned = Extras.total(statDays, Extras.EARNED), spent = Extras.total(statDays, Extras.SPENT);
-            card(g, MX, t("Verdient", "Earned"), money(earned), 0xFF55E07A);
-            card(g, MX + 106, t("Ausgegeben", "Spent"), money(spent), 0xFFFF6E64);
-            card(g, MX + 212, t("Unterm Strich", "Balance"), (earned >= spent ? "+" : "-")
-                    + money(Math.abs(earned - spent)), earned >= spent ? 0xFF55E07A : 0xFFFF6E64);
-
-            // Balken für die letzten 7 Tage: grün verdient, rot ausgegeben
-            round(g, MX, 94, MW, 100, ROW);
-            double[] in = new double[7], out = new double[7];
-            double max = 1;
-            for (int i = 0; i < 7; i++) {
-                String day = Extras.today().minusDays(6 - i).toString();
-                var values = settings.stats.getOrDefault(day, Map.of());
-                for (String kind : Extras.EARNED) in[i] += values.getOrDefault(kind, 0.0);
-                for (String kind : Extras.SPENT) out[i] += values.getOrDefault(kind, 0.0);
-                max = Math.max(max, Math.max(in[i], out[i]));
-            }
-            g.text(font, money(max), MX + 6, 99, DIM);
-            for (int i = 0; i < 7; i++) {
-                int x = MX + 12 + i * 43;
-                int up = (int) Math.round(in[i] / max * 66), down = (int) Math.round(out[i] / max * 66);
-                if (in[i] > 0) g.fill(x, 178 - Math.max(1, up), x + 13, 178, 0xFF55E07A);
-                if (out[i] > 0) g.fill(x + 15, 178 - Math.max(1, down), x + 28, 178, 0xFFFF6E64);
-                var date = Extras.today().minusDays(6 - i);
-                String label = date.getDayOfMonth() + "." + date.getMonthValue() + ".";
-                g.text(font, label, x + 14 - font.width(label) / 2, 182, DIM);
-                if (over(x - 6, 100, 40, 90)) {
-                    tip = new String[]{label, t("Verdient: ", "Earned: ") + money(in[i]),
-                            t("Ausgegeben: ", "Spent: ") + money(out[i])};
-                }
-            }
-            g.fill(MX + 6, 178, MX + MW - 6, 179, EDGE);
-
-            // Woher und wohin
-            round(g, MX, 198, MW, 118, ROW);
-            line(g, 204, t("Verkauft (/sell)", "Sold (/sell)"), "+sell", 0xFF55E07A);
-            line(g, 219, t("Orders beliefert", "Orders delivered"), "+order", 0xFF55E07A);
-            line(g, 234, t("Überweisungen bekommen", "Payments received"), "+pay", 0xFF55E07A);
-            line(g, 253, t("Im Shop gekauft", "Bought in shop"), "-shop", 0xFFFF6E64);
-            line(g, 268, t("Überweisungen geschickt", "Payments sent"), "-pay", 0xFFFF6E64);
-            line(g, 283, t("Chunks gekauft", "Chunks bought"), "-claim", 0xFFFF6E64);
-            line(g, 298, t("Bank-Gebühren", "Bank fees"), "-fee", 0xFFFF6E64);
-
-            g.text(font, t("Zählt ab jetzt, Auktionen fehlen.", "Counts from now on, no auctions."), MX + 2, 331, DIM);
-            boolean hover = over(MX + MW - 60, 326, 60, 16);
-            round(g, MX + MW - 60, 326, 60, 16, hover ? 0xFF8A2A30 : BUTTON);
-            String label = System.currentTimeMillis() < confirmUntil ? t("Sicher?", "Sure?") : t("Löschen", "Clear");
-            g.text(font, label, MX + MW - 30 - font.width(label) / 2, 330, TEXT);
-            if (hover && clicked) {
-                if (System.currentTimeMillis() < confirmUntil) {
-                    settings.stats.clear();
-                    settings.save();
-                    confirmUntil = 0;
-                } else {
-                    confirmUntil = System.currentTimeMillis() + 3000;
-                }
-            }
+        @Override
+        public void pop() {
+            g.pose().popMatrix();
         }
 
-        private static int statDays = 1;
-        private long confirmUntil;
+        /** Item nach ID ("minecraft:bone") oder nach dem Namen, den der Server nennt. */
+        private static ItemStack find(String name) {
+            for (var item : BuiltInRegistries.ITEM) {
+                String id = BuiltInRegistries.ITEM.getKey(item).toString();
+                if (id.equals(name)) return new ItemStack(item);
+            }
+            for (var item : BuiltInRegistries.ITEM) {
+                ItemStack stack = new ItemStack(item);
+                String path = BuiltInRegistries.ITEM.getKey(item).getPath().replace('_', ' ');
+                if (!stack.isEmpty() && (stack.getHoverName().getString().equalsIgnoreCase(name)
+                        || path.equalsIgnoreCase(name))) return stack;
+            }
+            return new ItemStack(Items.PAPER);
+        }
 
-        private static String money(double value) {
+        private String[] treasure(String name) {
+            ItemStack stack = stacks.computeIfAbsent("minecraft:" + name, SettingsScreen::find);
+            var price = Prices.get("minecraft:" + name);
+            return new String[]{stack.getHoverName().getString(),
+                    price == null ? t("Kein Preis", "No price") : "Sell: $" + compact(price.now())};
+        }
+
+        private void tooltip(String[] tip, int mouseX, int mouseY) {
+            int w = 0;
+            for (String line : tip) w = Math.max(w, font.width(line));
+            w += 12;
+            int h = tip.length * 11 + 8;
+            int x = Math.max(2, Math.min(mouseX + 10, width - w - 2));
+            int y = mouseY + 12 + h > height ? mouseY - h - 4 : mouseY + 12;
+            g.nextStratum();
+            g.fill(x - 1, y - 1, x + w + 1, y + h + 1, 0xFF8A6420);
+            g.fill(x, y, x + w, y + h, 0xFFFDF6E0);
+            for (int i = 0; i < tip.length; i++) g.text(font, tip[i], x + 6, y + 5 + i * 11, 0xFF33241A, false);
+        }
+
+        // ---------- Werte ----------
+
+        private static String dollars(double value) {
             return "$" + String.format(locale(), "%,.0f", value);
         }
 
-        private void card(GuiGraphicsExtractor g, int x, String head, String value, int color) {
-            round(g, x, 54, 102, 36, ROW);
-            g.text(font, head, x + 8, 60, DIM);
-            g.text(font, value, x + 8, 74, color);
+        private static String limit(int value) {
+            return value >= 1_000_000 ? value / 1_000_000 + "m" : value / 1000 + "k";
         }
 
-        private void line(GuiGraphicsExtractor g, int y, String name, String kind, int color) {
-            String value = money(Extras.total(statDays, kind));
-            g.text(font, name, MX + 8, y, TEXT);
-            g.text(font, value, MX + MW - 8 - font.width(value), y, color);
+        private Book.Data data() {
+            Book.Data d = new Book.Data();
+            Minecraft client = Minecraft.getInstance();
+            LocalPlayer player = client.player;
+            d.german = german();
+            d.tab = settingsTab;
+            d.days = statDays;
+            d.player = player == null ? "Spieler" : player.getName().getString();
+            d.priceWindow = settings.enabled;
+            d.sold24 = settings.sold24;
+            d.history = settings.history;
+            d.priceSize = settings.size;
+            d.inventoryValue = settings.inventoryValue;
+            d.alarms = settings.alarmsOn;
+            d.tracker = settings.salesTracker;
+            d.payConfirm = settings.payConfirm;
+            d.payLimit = limit(settings.payLimit);
+            d.pvpMode = settings.pvpMode;
+            d.totemLock = settings.totemLock;
+            d.totemCounter = settings.totemCounter;
+            d.ring = settings.ringMode != 0;
+            d.pop = settings.popParticles || settings.popChams;
+            d.armorWarn = settings.armorWarn;
+            d.armorPercent = settings.armorPercent;
+            d.toolWarn = settings.toolWarn;
+            d.dropGuard = settings.dropGuardOn;
+            d.effectTimer = settings.effectTimer;
+            d.chatSplit = settings.chatSplit;
+            d.timestamps = settings.chatTimes;
+            d.msgSound = settings.msgSound;
+            d.quickReply = settings.quickReply;
+            d.chatSize = settings.chatSize;
+            Tone tone = TONES[toneIndex()];
+            d.tone = (toneIndex() + 1) + "/" + TONES.length + " " + t(tone.de(), tone.en());
+            d.clock = clockNow();
+            d.joinAnim = settings.joinAnim;
+            d.colour = String.format("#%06X", settings.accent & 0xFFFFFF);
+            d.shareStatus = Extras.status;
+            d.updateHint = settings.updateHint;
+            d.version = Away.VERSION;
+            d.newest = Away.newest;
+            d.bookSize = settings.bookSize;
+            d.nameAlarm = settings.nameAlarm;
+            d.crosshair = settings.crosshair;
+            d.outline = settings.blockOutline;
+            d.sure = System.currentTimeMillis() < confirmUntil;
+            d.welcome = settings.welcome;
+            d.awayMinutes = settings.awayMinutes;
+            d.playTime = Today.playTime();
+            d.kills = Today.kills();
+            if (player != null) {
+                d.health = player.getHealth() / player.getMaxHealth();
+                inventory(d, player);
+            }
+            switch (settingsTab) {
+                case 0 -> chart(d, player);
+                case 1 -> trade(d);
+                case 3 -> privateChat(d);
+                case 4 -> d.backupDays = backupDays();
+                case 5 -> notes(d);
+                case 6 -> statistics(d);
+                case 7 -> orders(d);
+                case 8 -> {
+                    d.hasReport = Away.hasReport();
+                    if (d.hasReport) {
+                        d.awayFor = Away.reportMinutes();
+                        d.report = Away.reportLines();
+                    }
+                }
+                default -> { }
+            }
+            return d;
         }
 
-        // ---------- Kategorie Orders ----------
-
-        private int orderPage;
-
-        private void orders(GuiGraphicsExtractor g) {
-            int[] ranges = {1, 7, 30};
-            String[] names = {t("Heute", "Today"), t("7 Tage", "7 days"), t("30 Tage", "30 days")};
-            for (int i = 0; i < 3; i++) {
-                int x = MX + i * 62;
-                boolean hover = over(x, 34, 58, 16);
-                round(g, x, 34, 58, 16, statDays == ranges[i] ? ACCENT : hover ? BUTTON : ROW);
-                g.text(font, names[i], x + 29 - font.width(names[i]) / 2, 38, TEXT);
-                if (hover && clicked) {
-                    statDays = ranges[i];
-                    orderPage = 0;
+        private static void inventory(Book.Data d, LocalPlayer player) {
+            int used = 0;
+            for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+                ItemStack stack = player.getInventory().getItem(i);
+                if (stack.is(Items.TOTEM_OF_UNDYING)) d.totems += stack.getCount();
+                if (i < 36 && !stack.isEmpty()) used++;
+            }
+            d.filled = (int) Math.round(used / 36.0 * 5);
+            EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+            String[] names = {t("Helm", "Helmet"), t("Brust", "Chestplate"), t("Hose", "Leggings"),
+                    t("Schuhe", "Boots")};
+            for (int i = 0; i < slots.length; i++) {
+                ItemStack stack = player.getItemBySlot(slots[i]);
+                double left = -1;
+                if (!stack.isEmpty()) {
+                    left = stack.isDamageableItem()
+                            ? (stack.getMaxDamage() - stack.getDamageValue()) / (double) stack.getMaxDamage() : 1;
+                }
+                d.gear.add(new Book.Gear(itemId(stack), left));
+                if (left >= 0 && left * 100 <= settings.armorPercent && d.repair.isEmpty()) {
+                    d.repair = names[i] + t(" reparieren!", ": repair!");
                 }
             }
+        }
+
+        /** Verlauf vom Item in der Hand, sonst vom Diamanten. */
+        private void chart(Book.Data d, LocalPlayer player) {
+            String id = "minecraft:diamond";
+            if (player != null && !player.getMainHandItem().isEmpty()
+                    && Prices.get(itemId(player.getMainHandItem())) != null) {
+                id = itemId(player.getMainHandItem());
+            }
+            d.chartItem = id;
+            d.chartName = stacks.computeIfAbsent(id, SettingsScreen::find).getHoverName().getString();
+            var price = Prices.get(id);
+            d.chartPrice = price == null ? "" : "$" + compact(price.now());
+            Sales.text(id);   // lädt den Verlauf von der Webseite
+            d.chart = Sales.all(id, Prices.history(id)).stream().mapToDouble(Prices.Point::price).toArray();
+        }
+
+        private void trade(Book.Data d) {
+            Extras.newDay();
+            var sorted = new ArrayList<>(settings.salesList.entrySet());
+            sorted.sort((a, b) -> Double.compare(b.getValue()[1], a.getValue()[1]));
+            for (var entry : sorted) {
+                d.soldToday.add(new Book.Line(entry.getKey(), String.format(locale(), "%,.0fx ", entry.getValue()[0])
+                        + entry.getKey(), dollars(entry.getValue()[1])));
+            }
+            d.soldSum = dollars(settings.salesMoney);
+            settings.alarms.forEach((id, alarm) -> d.targets.add(new Book.Line(id,
+                    alarm.name + t(" ab", " from"), "$" + compact(alarm.target))));
+            double earned = Extras.total(1, Extras.EARNED);
+            d.goalPart = earned / settings.dayGoal;
+            d.goalText = dollars(earned) + " / " + dollars(settings.dayGoal);
+        }
+
+        private static void privateChat(Book.Data d) {
+            for (int i = Math.max(0, privateLines.size() - 3); i < privateLines.size(); i++) {
+                Line line = privateLines.get(i);
+                d.privateLines.add("[" + line.clock() + "] "
+                        + line.text().getString().replaceAll("§.|[\\uE000-\\uF8FF]", ""));
+            }
+            d.canAccept = acceptCommand() != null;
+        }
+
+        /** Befehl der neuesten TPA-Anfrage der letzten 60 Sekunden. */
+        private static String acceptCommand() {
+            for (int i = privateLines.size() - 1; i >= 0; i--) {
+                Line line = privateLines.get(i);
+                if (System.currentTimeMillis() - line.time() > 60_000) break;
+                for (Action action : actions(line.text())) {
+                    String command = action.command().toLowerCase(Locale.ROOT);
+                    if (command.startsWith("tpaccept") || command.startsWith("tpyes")) return action.command();
+                }
+            }
+            return null;
+        }
+
+        private int backupDays() {
+            if (backupDays < 0) {
+                try (var days = Files.list(Backup.FOLDER.resolve("Tage"))) {
+                    backupDays = (int) days.count();
+                } catch (IOException e) {
+                    backupDays = 0;
+                }
+            }
+            return backupDays;
+        }
+
+        private static void notes(Book.Data d) {
+            for (String line : settings.notes.split("\n")) {
+                if (!line.isBlank()) d.notes.add(line);
+            }
+            for (var command : settings.commands) {
+                if (!command.text.isBlank()) d.commands.add(command.text.strip());
+            }
+            if (d.commands.isEmpty()) d.commands.add(t("+ Befehl", "+ Command"));
+            String pixels = settings.crossPixels;
+            d.crossPixels = pixels != null && pixels.length() == Extras.GRID * Extras.GRID ? pixels : Extras.preset(0);
+            d.crossColor = settings.crossColor;
+        }
+
+        private static void statistics(Book.Data d) {
+            double earned = Extras.total(statDays, Extras.EARNED), spent = Extras.total(statDays, Extras.SPENT);
+            d.earned = dollars(earned);
+            d.spent = dollars(spent);
+            d.plus = earned >= spent;
+            d.balance = (d.plus ? "+" : "-") + dollars(Math.abs(earned - spent));
+            for (int i = 0; i < 7; i++) {
+                var date = Extras.today().minusDays(6 - i);
+                var values = settings.stats.getOrDefault(date.toString(), Map.of());
+                for (String kind : Extras.EARNED) d.in[i] += values.getOrDefault(kind, 0.0);
+                for (String kind : Extras.SPENT) d.out[i] += values.getOrDefault(kind, 0.0);
+                d.dayLabels[i] = date.getDayOfMonth() + ".";
+            }
+            String[] in = {"+sell", "+order", "+pay"}, out = {"-shop", "-pay", "-claim", "-fee"};
+            for (int i = 0; i < in.length; i++) d.income[i] = dollars(Extras.total(statDays, in[i]));
+            for (int i = 0; i < out.length; i++) d.costs[i] = dollars(Extras.total(statDays, out[i]));
+        }
+
+        private void orders(Book.Data d) {
             long from = Extras.today().minusDays(statDays - 1).atStartOfDay(ZoneId.of("Europe/Berlin"))
                     .toInstant().toEpochMilli();
             Map<String, double[]> items = new HashMap<>();   // Name -> Anzahl, Geld
@@ -2226,194 +1989,165 @@ public class TryCore implements ClientModInitializer {
                 count += delivery.amount();
                 earned += delivery.money();
             }
-            card(g, MX, t("Abgegeben", "Delivered"), String.format(locale(), "%,d", count), TEXT);
-            card(g, MX + 106, t("Bekommen", "Received"), money(earned), 0xFF55E07A);
-            card(g, MX + 212, t("Sorten", "Item types"), String.valueOf(items.size()), TEXT);
-
+            d.delivered = String.format(locale(), "%,d", count);
+            d.received = dollars(earned);
+            d.kinds = items.size();
             List<Map.Entry<String, double[]>> sorted = new ArrayList<>(items.entrySet());
             sorted.sort((a, b) -> Double.compare(b.getValue()[1], a.getValue()[1]));
-            int perPage = 15, pages = Math.max(1, (sorted.size() + perPage - 1) / perPage);
-            orderPage = Math.min(orderPage, pages - 1);
-            round(g, MX, 96, MW, 222, ROW);
-            if (sorted.isEmpty()) {
-                g.text(font, t("Noch nichts abgegeben.", "Nothing delivered yet."), MX + 8, 104, DIM);
-            }
-            for (int i = 0; i < perPage && orderPage * perPage + i < sorted.size(); i++) {
-                var entry = sorted.get(orderPage * perPage + i);
-                int y = 101 + i * 14;
-                String value = money(entry.getValue()[1]);
-                String amount = String.format(locale(), "%,.0fx ", entry.getValue()[0]);
-                g.text(font, font.plainSubstrByWidth(amount + entry.getKey(), MW - 24 - font.width(value)),
-                        MX + 8, y, TEXT);
-                g.text(font, value, MX + MW - 8 - font.width(value), y, 0xFF55E07A);
-            }
-
-            if (pages > 1) {
-                if (pageButton(g, MX, "<")) orderPage = Math.max(0, orderPage - 1);
-                g.text(font, (orderPage + 1) + "/" + pages, MX + 24, 330, DIM);
-                if (pageButton(g, MX + 50, ">")) orderPage = Math.min(pages - 1, orderPage + 1);
-            }
-            boolean hover = over(MX + MW - 60, 326, 60, 16);
-            round(g, MX + MW - 60, 326, 60, 16, hover ? 0xFF8A2A30 : BUTTON);
-            String label = System.currentTimeMillis() < confirmUntil ? t("Sicher?", "Sure?") : t("Löschen", "Clear");
-            g.text(font, label, MX + MW - 30 - font.width(label) / 2, 330, TEXT);
-            if (hover && clicked) {
-                if (System.currentTimeMillis() < confirmUntil) {
-                    settings.orders.clear();
-                    settings.save();
-                    confirmUntil = 0;
-                } else {
-                    confirmUntil = System.currentTimeMillis() + 3000;
-                }
+            d.pages = Math.max(1, (sorted.size() + 4) / 5);
+            orderPage = Math.max(0, Math.min(orderPage, d.pages - 1));
+            d.page = orderPage;
+            for (int i = orderPage * 5; i < Math.min(sorted.size(), orderPage * 5 + 5); i++) {
+                var entry = sorted.get(i);
+                d.orders.add(new Book.Line(entry.getKey(), String.format(locale(), "%,.0fx ", entry.getValue()[0])
+                        + entry.getKey(), dollars(entry.getValue()[1])));
             }
         }
 
-        private boolean pageButton(GuiGraphicsExtractor g, int x, String label) {
-            boolean hover = over(x, 326, 18, 16);
-            round(g, x, 326, 18, 16, hover ? ACCENT : BUTTON);
-            g.text(font, label, x + 9 - font.width(label) / 2, 330, TEXT);
-            return hover && clicked;
-        }
+        // ---------- Klicks ----------
 
-        // ---------- Kategorie Willkommen zurück ----------
-
-        private void comeback(GuiGraphicsExtractor g) {
-            row(g, 0, "oak_door", t("Bericht", "Report"), t("Nach dem AFK-Stehen", "After being AFK"),
-                    t("Zeigt Geld, Nachrichten, TPAs,", "Shows money, messages, TPAs,"),
-                    t("Orders und volles Inventar.", "orders and a full inventory."));
-            if (sw(g, settings.welcome)) {
-                settings.welcome = !settings.welcome;
+        private void click(String id) {
+            if (id.startsWith("tab:")) {
+                settingsTab = Integer.parseInt(id.substring(4));
+                confirmUntil = 0;
+                return;
+            }
+            if (id.startsWith("days:")) {
+                statDays = Integer.parseInt(id.substring(5));
+                orderPage = 0;
+                return;
+            }
+            if (id.startsWith("swatch:")) {
+                settings.accent = Book.SWATCHES[Integer.parseInt(id.substring(7))];
                 settings.save();
+                return;
             }
-            end(g);
-            row(g, 1, "clock_00", t("AFK ab", "AFK after"), t("Ohne Maus und Tasten", "No mouse or keys"),
-                    t("So lange ohne Eingabe gilt als weg.", "This long without input means away."));
-            if (btn(g, settings.awayMinutes + " min", t("Klick zum Ändern", "Click to change"))) {
-                settings.awayMinutes = switch (settings.awayMinutes) {
+            LocalPlayer player = Minecraft.getInstance().player;
+            switch (id) {
+                case "close" -> later(this::onClose);
+                case "priceWindow" -> settings.enabled = !settings.enabled;
+                case "sold24" -> settings.sold24 = !settings.sold24;
+                case "history" -> settings.history = !settings.history;
+                case "size:0" -> settings.size = 100;
+                case "size:+" -> settings.size = Math.min(150, settings.size + 10);
+                case "size:-" -> settings.size = Math.max(50, settings.size - 10);
+                case "priceLeft" -> {
+                    settings.posX = -1;
+                    settings.posY = -1;
+                }
+                case "movePrice" -> later(() -> openScreen(new MoveScreen()));
+                case "inventoryValue" -> settings.inventoryValue = !settings.inventoryValue;
+                case "alarms" -> settings.alarmsOn = !settings.alarmsOn;
+                case "openAlarms" -> later(() -> openScreen(new AlarmScreen()));
+                case "tracker" -> settings.salesTracker = !settings.salesTracker;
+                case "moveTracker" -> later(() -> openScreen(new Extras.SalesMoveScreen()));
+                case "resetSales" -> {
+                    settings.salesMoney = 0;
+                    settings.salesItems = 0;
+                    settings.salesList.clear();
+                }
+                case "payLimit" -> {
+                    // 100k, 250k, 500k, 1m, 5m, aus
+                    if (!settings.payConfirm) {
+                        settings.payConfirm = true;
+                        settings.payLimit = 100_000;
+                    } else {
+                        switch (settings.payLimit) {
+                            case 100_000 -> settings.payLimit = 250_000;
+                            case 250_000 -> settings.payLimit = 500_000;
+                            case 500_000 -> settings.payLimit = 1_000_000;
+                            case 1_000_000 -> settings.payLimit = 5_000_000;
+                            default -> settings.payConfirm = false;
+                        }
+                    }
+                }
+                case "goal" -> settings.dayGoal = switch (settings.dayGoal) {
+                    case 10_000 -> 50_000;
+                    case 50_000 -> 100_000;
+                    case 100_000 -> 500_000;
+                    case 500_000 -> 1_000_000;
+                    default -> 10_000;
+                };
+                case "pvpMode" -> settings.pvpMode = !settings.pvpMode;
+                case "totemLock" -> settings.totemLock = !settings.totemLock;
+                case "totemCounter" -> settings.totemCounter = !settings.totemCounter;
+                case "moveTotems" -> later(() -> openScreen(new TotemMoveScreen()));
+                case "ring" -> settings.ringMode = settings.ringMode == 0 ? 2 : 0;
+                case "openRing" -> later(() -> openScreen(new RingScreen()));
+                case "pop" -> {
+                    boolean on = !(settings.popParticles || settings.popChams);
+                    settings.popParticles = on;
+                    settings.popChams = on;
+                }
+                case "openPop" -> later(() -> openScreen(new PopScreen()));
+                case "armorWarn" -> settings.armorWarn = !settings.armorWarn;
+                case "armorPercent" -> settings.armorPercent =
+                        settings.armorPercent >= 30 ? 5 : settings.armorPercent + 5;
+                case "toolWarn" -> settings.toolWarn = !settings.toolWarn;
+                case "dropGuard" -> settings.dropGuardOn = !settings.dropGuardOn;
+                case "openDrop" -> later(() -> openScreen(new DropScreen()));
+                case "effectTimer" -> settings.effectTimer = !settings.effectTimer;
+                case "moveEffects" -> later(() -> openScreen(new EffectMoveScreen()));
+                case "chatSplit" -> settings.chatSplit = !settings.chatSplit;
+                case "moveChat" -> later(() -> openScreen(new ChatMoveScreen()));
+                case "chat:+" -> settings.chatSize = Math.min(150, settings.chatSize + 10);
+                case "chat:-" -> settings.chatSize = Math.max(50, settings.chatSize - 10);
+                case "timestamps" -> settings.chatTimes = !settings.chatTimes;
+                case "msgSound" -> settings.msgSound = !settings.msgSound;
+                case "nextTone" -> {
+                    settings.msgTone = (toneIndex() + 1) % TONES.length;
+                    if (player != null) playTone(player);
+                }
+                case "quickReply" -> settings.quickReply = !settings.quickReply;
+                case "openIgnore" -> later(() -> openScreen(new Extras.IgnoreScreen()));
+                case "accept" -> {
+                    String command = acceptCommand();
+                    if (command != null && player != null) player.connection.sendCommand(command);
+                }
+                case "openMessages" -> later(() -> openScreen(new MessengerScreen()));
+                case "openColour" -> later(() -> openScreen(new MenuColorScreen()));
+                case "joinAnim" -> settings.joinAnim = !settings.joinAnim;
+                case "preview" -> later(() -> {
+                    openScreen(null);
+                    startIntro();
+                });
+                case "export" -> Extras.exportSettings();
+                case "import" -> Extras.importSettings();
+                case "updateHint" -> settings.updateHint = !settings.updateHint;
+                case "book:0" -> settings.bookSize = 100;
+                case "book:+" -> settings.bookSize = Math.min(100, settings.bookSize + 10);
+                case "book:-" -> settings.bookSize = Math.max(50, settings.bookSize - 10);
+                case "nameAlarm" -> settings.nameAlarm = !settings.nameAlarm;
+                case "openWords" -> later(() -> openScreen(new Extras.WordsScreen()));
+                case "openSearch" -> later(() -> openScreen(new Extras.SearchScreen()));
+                case "openNotes" -> later(() -> openScreen(new Extras.NotesScreen()));
+                case "openCommands" -> later(() -> openScreen(new Extras.CommandScreen()));
+                case "crosshair" -> settings.crosshair = !settings.crosshair;
+                case "openLook", "openLook2" -> later(() -> openScreen(new LookScreen()));
+                case "outline" -> settings.blockOutline = !settings.blockOutline;
+                case "page:-" -> orderPage--;
+                case "page:+" -> orderPage++;
+                case "clearStats", "clearOrders" -> {
+                    if (System.currentTimeMillis() < confirmUntil) {
+                        if (id.equals("clearStats")) settings.stats.clear();
+                        else settings.orders.clear();
+                        confirmUntil = 0;
+                    } else {
+                        confirmUntil = System.currentTimeMillis() + 3000;
+                    }
+                }
+                case "welcome" -> settings.welcome = !settings.welcome;
+                case "awayMinutes" -> settings.awayMinutes = switch (settings.awayMinutes) {
                     case 2 -> 5;
                     case 5 -> 10;
                     case 10 -> 30;
                     default -> 2;
                 };
-                settings.save();
+                case "openReport" -> later(() -> openScreen(new Away.ReportScreen()));
+                default -> { }
             }
-            end(g);
-            row(g, 2, "written_book", t("Letzter Bericht", "Last report"),
-                    Away.hasReport() ? t("Mit allen Nachrichten", "With all messages")
-                            : t("Noch keiner", "None yet"),
-                    t("Alles nochmal in Ruhe lesen.", "Read everything again."));
-            if (btn(g, t("Ansehen", "View"), null)) later(() -> openScreen(new Away.ReportScreen()));
-            end(g);
-        }
-
-        // ---------- Bausteine ----------
-
-        private boolean over(int x, int y, int w, int h) {
-            return mx >= x && mx < x + w && my >= y && my < y + h;
-        }
-
-        /** Rechteck mit runden Ecken. */
-        private static void round(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
-            g.fill(x + 3, y, x + w - 3, y + 1, color);
-            g.fill(x + 1, y + 1, x + w - 1, y + 3, color);
-            g.fill(x, y + 3, x + w, y + h - 3, color);
-            g.fill(x + 1, y + h - 3, x + w - 1, y + h - 1, color);
-            g.fill(x + 3, y + h - 1, x + w - 3, y + h, color);
-        }
-
-        private boolean small(GuiGraphicsExtractor g, int x, int y, String help) {
-            boolean hover = over(x, y, 18, 18);
-            if (hover) {
-                round(g, x, y, 18, 18, BUTTON);
-                tip = new String[]{help};
-            }
-            return hover && clicked;
-        }
-
-        /** Beginnt eine Zeile. Danach Schalter und Knöpfe von rechts nach links, dann end(). */
-        private void row(GuiGraphicsExtractor g, int i, String icon, String head, String sub, String... help) {
-            rowY = 36 + i * 38;
-            rowSub = sub;
-            rowHelp = help;
-            cursor = MX + MW - 8;
-            boolean hover = over(MX, rowY, MW, 34);
-            round(g, MX, rowY, MW, 34, hover ? BUTTON : EDGE);
-            round(g, MX + 1, rowY + 1, MW - 2, 32, ROW);
-            if (hover) tip = help;
-            icon(g, icon, MX + 19, rowY + 17);
-            g.text(font, head, MX + 38, rowY + 7, TEXT);
-        }
-
-        /** Beschreibung, gekürzt auf den Platz, den die Knöpfe übrig lassen. */
-        private void end(GuiGraphicsExtractor g) {
-            textWidth = cursor - (MX + 38) - 2;
-            g.text(font, font.plainSubstrByWidth(rowSub, Math.max(0, textWidth)), MX + 38, rowY + 20, DIM);
-        }
-
-        private boolean sw(GuiGraphicsExtractor g, boolean on) {
-            int x = cursor - 26, y = rowY + 11;
-            cursor = x - 6;
-            boolean hover = over(x - 2, y - 4, 30, 20);
-            if (on) round(g, x - 2, y - 2, 30, 16, ACCENT & 0x40FFFFFF);
-            round(g, x, y, 26, 12, on ? ACCENT : OFF);
-            int knob = on ? x + 15 : x + 2;
-            g.fill(knob + 2, y + 2, knob + 7, y + 10, 0xFFFFFFFF);
-            g.fill(knob + 1, y + 3, knob + 8, y + 9, 0xFFFFFFFF);
-            if (hover) tip = new String[]{on ? t("An - Klick zum Ausschalten", "On - click to turn off")
-                    : t("Aus - Klick zum Einschalten", "Off - click to turn on")};
-            return hover && clicked;
-        }
-
-        private boolean btn(GuiGraphicsExtractor g, String label, String help) {
-            int w = font.width(label) + 10, x = cursor - w;
-            cursor = x - 3;
-            boolean hover = over(x, rowY + 9, w, 16);
-            round(g, x, rowY + 9, w, 16, hover ? ACCENT : BUTTON);
-            g.text(font, label, x + 5, rowY + 13, TEXT);
-            if (hover) tip = help != null ? new String[]{help} : rowHelp;
-            return hover && clicked;
-        }
-
-        private void text(GuiGraphicsExtractor g, String text, int x, int y, float size, int color) {
-            g.pose().pushMatrix();
-            g.pose().translate(x, y);
-            g.pose().scale(size, size);
-            g.text(font, text, 0, 0, color);
-            g.pose().popMatrix();
-        }
-
-        private void tooltip(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-            int w = 0;
-            for (String line : tip) w = Math.max(w, font.width(line));
-            w += 10;
-            int h = tip.length * 11 + 7;
-            int x = Math.max(2, Math.min(mouseX + 10, width - w - 2));
-            int y = mouseY + 12 + h > height ? mouseY - h - 4 : mouseY + 12;
-            g.nextStratum();
-            PopScreen.box(g, x, y, w, h, BACK | 0xFF000000, ACCENT);
-            for (int i = 0; i < tip.length; i++) g.text(font, tip[i], x + 5, y + 5 + i * 11, TEXT);
-        }
-
-        // ---------- Symbole ----------
-
-        private float menuScale = 1, menuX, menuY;   // Lage des Fensters, für pixelgenaue Bilder
-
-        /**
-         * Item-Bild aus Minecraft (bzw. dem Resource Pack). Jedes Bildpixel wird genau gleich viele
-         * Bildschirmpixel groß, damit bei keiner Fenstergröße etwas verzieht.
-         */
-        private void icon(GuiGraphicsExtractor g, String name, int cx, int cy) {
-            double gui = Minecraft.getInstance().getWindow().getGuiScale();
-            double perUnit = menuScale * gui;                       // Bildschirmpixel je Menü-Einheit
-            int pixel = Math.max(1, (int) Math.round(18 * perUnit / 16));
-            double left = Math.round((menuX + cx * menuScale) * gui - 8 * pixel);
-            double top = Math.round((menuY + cy * menuScale) * gui - 8 * pixel);
-            g.pose().pushMatrix();
-            g.pose().translate((float) ((left / gui - menuX) / menuScale), (float) ((top / gui - menuY) / menuScale));
-            g.pose().scale((float) (pixel / perUnit), (float) (pixel / perUnit));
-            Compat.blit(g, Identifier.withDefaultNamespace("textures/item/" + name + ".png"),
-                    0, 0, 0f, 0f, 16, 16, 16, 16);
-            g.pose().popMatrix();
+            // Import ersetzt das ganze Objekt und speichert selbst
+            if (!id.equals("import")) settings.save();
         }
     }
 
@@ -2675,7 +2409,13 @@ public class TryCore implements ClientModInitializer {
         @Override
         protected void init() {
             addRenderableWidget(Button.builder(Component.literal(t("Fertig", "Done")),
-                    b -> openScreen(new SettingsScreen())).bounds(width / 2 - 60, 20, 120, 20).build());
+                    b -> openScreen(new SettingsScreen())).bounds(width / 2 - 100, 20, 96, 20).build());
+            addRenderableWidget(Button.builder(Component.literal(t("Zurücksetzen", "Reset")), b -> {
+                settings.chatSize = 100;
+                settings.chatX = -1;
+                settings.chatY = -1;
+                settings.save();
+            }).bounds(width / 2 + 4, 20, 96, 20).build());
         }
 
         void draw(GuiGraphicsExtractor g, int mouseX, int mouseY) {
@@ -3379,6 +3119,12 @@ public class TryCore implements ClientModInitializer {
             return !loading && tried.containsKey(id) ? "–" : t("lädt...", "loading...");
         }
 
+        /** Längerer Verlauf für das Buch. */
+        static List<Prices.Point> all(String id, List<Prices.Point> own) {
+            Sold sold = cache.get(id);
+            return sold != null ? sold.points() : own;
+        }
+
         /** Preise der letzten 24 Stunden: drei Runden (vor 24 h, vor 12 h, jetzt). */
         static List<Prices.Point> day(String id, List<Prices.Point> own) {
             Sold sold = cache.get(id);
@@ -3400,7 +3146,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.35.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.36.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3416,7 +3162,7 @@ public class TryCore implements ClientModInitializer {
                         }
                         List<Prices.Point> points = new ArrayList<>();
                         DateTimeFormatter format = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-                        for (int i = Math.max(0, history.size() - 3); i < history.size(); i++) {
+                        for (int i = Math.max(0, history.size() - 9); i < history.size(); i++) {
                             JsonObject round = history.get(i).getAsJsonObject();
                             long time = java.time.LocalDateTime.parse(round.get("ts").getAsString(), format)
                                     .atZone(ZoneId.of("Europe/Berlin")).toInstant().toEpochMilli();
@@ -3461,7 +3207,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.35.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.36.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
