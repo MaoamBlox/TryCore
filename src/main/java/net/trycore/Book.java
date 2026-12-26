@@ -56,7 +56,7 @@ final class Book {
         boolean chatSplit, timestamps, msgSound, quickReply;
         double watchSec;
         String watchTime = "00:00", watchTenth = ",0", timerText = "", watchTone = "", watchKeys = "";
-        boolean watchRunning, watchSound, calcButton;
+        boolean watchRunning, watchSound, calcButton, copied;
         int watchSize = 100, calcSize = 100;
         String calcTop = "", calcResult = "0";
         int chatSize = 100;
@@ -100,9 +100,9 @@ final class Book {
             CREAM = 0xFFFBEECB, SAND = 0xFFF0D9A0, GOOD = 0xFF8FF5B8, BAD = 0xFFFF8A7A, GOLD = 0xFFE6BD55,
             WINE = 0xFF4A1822, DARKGREEN = 0xFF2F7D4F, BROWN = 0xFF8A6420, TAG = 0xFFFFF6DC;
     private static final String[] TAB_ICONS = {"name_tag", "emerald", "diamond_sword", "writable_book", "comparator",
-            "nether_star", "filled_map", "bundle", "oak_door", "clock_00", "calc"};
+            "nether_star", "filled_map", "bundle", "oak_door", "clock_00", "calc", "writable_book"};
     private static final int[] TAB_COLOURS = {0xFF7D8F5A, 0xFF3F7D63, 0xFF9C2F2A, 0xFF4A6A8F, 0xFF7A6A55,
-            0xFF6E5187, 0xFFB08A3E, 0xFF8C5A36, 0xFF5D6B6B, 0xFF8A5E2C, 0xFF2F6E68};
+            0xFF6E5187, 0xFFB08A3E, 0xFF8C5A36, 0xFF5D6B6B, 0xFF8A5E2C, 0xFF2F6E68, 0xFF5B63C4};
 
     private final Canvas c;
     private final Data d;
@@ -136,6 +136,7 @@ final class Book {
             case 8 -> comeback();
             case 9 -> watch();
             case 10 -> calc();
+            case 11 -> discord();
             default -> prices();
         }
         center(LC, PY + PH - 13, String.valueOf(d.tab * 2 + 1), SOFT);
@@ -151,10 +152,10 @@ final class Book {
     private void tabs() {
         String[] names = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General"),
                 "Extras", t("Statistik", "Statistics"), "Orders", t("Willkommen zurück", "Welcome back"),
-                t("Stoppuhr", "Stopwatch"), t("Rechner", "Calculator")};
+                t("Stoppuhr", "Stopwatch"), t("Rechner", "Calculator"), "Discord"};
         for (int i = 0; i < names.length; i++) {
-            int y = BY + 16 + i * 27, w = i == d.tab ? 34 : 24, x = BX + BW;
-            boolean hover = over(x, y, w, 24, "tab:" + i, names[i]);
+            int y = BY + 14 + i * 25, w = i == d.tab ? 34 : 24, x = BX + BW;
+            boolean hover = over(x, y, w, 23, "tab:" + i, names[i]);
             if (hover && i != d.tab) w = 28;
             fill(x, y + 2, w - 2, 23, 0x6E000000);
             fill(x, y, w - 3, 23, TAB_COLOURS[i]);
@@ -854,6 +855,36 @@ final class Book {
             int col = r == 2 && k == 3 ? 0xFF4FD98A : k == 3 ? 0xFFFF7A6A : 0xFFFFF4D8;
             fill(x + 3 + k * 3, y + 10 + r * 3, 2, 2, col);
         }
+    }
+
+    private static final String[] QR = {"#######..##.#.##..#######", "#.....#.#..#.###..#.....#", "#.###.#.###.#.##..#.###.#", "#.###.#..##.#..#..#.###.#", "#.###.#.#..#..###.#.###.#", "#.....#.##.....#..#.....#", "#######.#.#.#.#.#.#######", "........##.#..#..........", "##.#..##..#..####.###.##.", "#.#.....#.#.###..##.....#", "...#.###.##.#.#....##..##", "#..##..#...#.#####..#....", ".###.##.#...#...###..#.##", "...##...#######...##.##.#", "#...###.#..###..#####.#.#", ".###...####.##....#.#..#.", "##..#########...#######..", "........#.#.##..#...##..#", "#######.#...#..##.#.##.##", "#.....#..##...#.#...###..", "#.###.#...#.#.#.######...", "#.###.#.#..###..#..####..", "#.###.#..#...#.##..##.#.#", "#.....#.#.#..#.##....#...", "#######.#....#.###.#...##"};
+
+    private void discord() {
+        banners("Discord", "writable_book", t("Mitmachen", "Join in"), "bell");
+        panel(LX, PY + 54, 176, t("Scan mich", "Scan me"), true);
+        int n = QR.length, cell = 130 / n, size = n * cell, qx = LX + (CW - size) / 2, qy = PY + 72;
+        cut(qx - 11, qy - 11, size + 22, size + 22, 0xFF8A5E1C, 4);
+        cut(qx - 10, qy - 10, size + 20, size + 20, GOLD, 3);
+        fill(qx - 8, qy - 8, size + 16, size + 16, 0xFFFFFFFF);
+        for (int r = 0; r < n; r++) for (int k = 0; k < n; k++)
+            if (QR[r].charAt(k) == '#') fill(qx + k * cell, qy + r * cell, cell, cell, 0xFF2A0C14);
+        center(LX + CW / 2, PY + 214, t("Mit dem Handy scannen", "Scan with your phone"), SAND);
+        sticky(LC - 16, PY + 250, t("    Komm vorbei!    ", "    Come over!    "), t("    Wir warten.    ", "    We're waiting.    "));
+        stamp(LX + 150, PY + 270, "TRYCORE");
+
+        row(RX, 0, "writable_book", "TryCore Discord", t("Der Server zur Mod", "The mod's server"), "dcName");
+        row(RX, 1, "bell", t("Neuigkeiten", "News"), t("Neue Versionen", "New versions"), "dcNews");
+        row(RX, 2, "paper", t("Ideen & Hilfe", "Ideas & help"), t("Schreib uns", "Write to us"), "dcHelp");
+        for (int k = 0; k < 2; k++) dots(RX + 32, rowY(k) + 29, CW - 32);
+
+        panel(RX, PY + 164, 62, t("Einladung", "Invite"), true);
+        cut(RX + 9, PY + 176, CW - 18, 18, 0xFF8A5E1C, 3);
+        cut(RX + 10, PY + 177, CW - 20, 16, 0xFFFFF4D8, 2);
+        center(RX + CW / 2, PY + 181, "discord.gg/rZuEqJNBxz", INK);
+        button(RX + 92, PY + 201, t(" Beitreten ", " Join "), "dcOpen", null);
+        button(RX + CW - 10, PY + 201, d.copied ? t("Kopiert!", "Copied!") : t("Link kopieren", "Copy link"), "dcCopy", null);
+        slip(RX + 30, PY + 250, t("Bring Freunde mit!", "Bring friends!"), "emerald", 0xFFD9EFD2, -2);
+        flower("cornflower", "emerald");
     }
 
     // ---------- Bausteine ----------

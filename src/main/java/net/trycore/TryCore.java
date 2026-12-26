@@ -1736,6 +1736,7 @@ public class TryCore implements ClientModInitializer {
 
     /** Das Menü auf der Taste <. */
     private static int settingsTab = 0;
+    private static final String DISCORD = "https://discord.gg/rZuEqJNBxz";
 
     /** Das Menü als Buch. Das Layout steht in Book, hier kommen Zeichnen, Werte und Klicks dazu. */
     private static final class SettingsScreen extends Screen implements Book.Canvas {
@@ -1743,7 +1744,7 @@ public class TryCore implements ClientModInitializer {
         private boolean wasDown = true;   // der Klick, der das Menü geöffnet hat, zählt nicht
         private GuiGraphicsExtractor g;
         private int orderPage, backupDays = -1;
-        private long confirmUntil;
+        private long confirmUntil, copiedUntil;
         private final Map<String, ItemStack> stacks = new HashMap<>();
 
         SettingsScreen() {
@@ -1945,6 +1946,7 @@ public class TryCore implements ClientModInitializer {
                 inventory(d, player);
             }
             Watch.fill(d);
+            d.copied = System.currentTimeMillis() < copiedUntil;
             Calc.fill(d);
             Tone alarm = TONES[Math.floorMod(settings.watchTone, TONES.length)];
             d.watchTone = t(alarm.de(), alarm.en());
@@ -2141,6 +2143,11 @@ public class TryCore implements ClientModInitializer {
             }
             LocalPlayer player = Minecraft.getInstance().player;
             switch (id) {
+                case "dcOpen" -> net.minecraft.util.Util.getPlatform().openUri(URI.create(DISCORD));
+                case "dcCopy" -> {
+                    Minecraft.getInstance().keyboardHandler.setClipboard(DISCORD);
+                    copiedUntil = System.currentTimeMillis() + 2000;
+                }
                 case "watchStart" -> Watch.toggle();
                 case "watchReset" -> Watch.reset();
                 case "timer:+" -> Watch.step(1);
@@ -3481,7 +3488,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.40.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.41.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3542,7 +3549,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.40.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.41.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
