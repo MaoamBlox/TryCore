@@ -232,6 +232,7 @@ final class Book {
                 "alarms", t("Meldet sich, wenn der Sell-Preis", "Tells you when the sell price"),
                 t("dein Ziel erreicht.", "reaches your target."));
         seal(LX, 1, d.alarms);
+        gear(LX, 1, "openAlarms");
         tag(LX, 1, t("Preisalarm", "Price alert"), "!", 0xFFB0302A);
         row(LX, 2, "name_tag", t("Verkaufs-Tracker", "Sales tracker"), t("Heute mit /sell", "Today with /sell"),
                 "tracker", t("Zeigt, was du heute verkauft hast.", "Shows what you sold today."));
@@ -301,19 +302,23 @@ final class Book {
                 t("Zeigt, wie viele Totems du hast.", "Shows your totems."),
                 t("Klick auf den Namen: verschieben", "Click the name to move it"));
         seal(LX, 2, d.totemCounter, "totemCounter");
+        gear(LX, 2, "moveTotems");
         tag(LX, 2, count, d.totems + "x", BROWN);
         row(LX, 3, "ender_eye", ring, t("Ring beim Pop", "Ring on pop"), "openRing",
                 t("Klick auf den Namen: einstellen", "Click the name to set up"));
         seal(LX, 3, d.ring, "ring");
+        gear(LX, 3, "openRing");
         tag(LX, 3, ring, "PvP", 0xFF6E4A8F);
         row(LX, 4, "firework_star", pop, t("Farben wählen", "Pick colours"), "openPop",
                 t("Klick auf den Namen: Farben wählen", "Click the name for colours"));
         seal(LX, 4, d.pop, "pop");
+        gear(LX, 4, "openPop");
         tag(LX, 4, pop, t("bunt", "fun"), 0xFF3D5F8C);
 
         row(RX, 0, "diamond_chestplate", armor, t("Unter ", "Below ") + d.armorPercent + " %", "armorPercent",
                 t("Klick auf den Namen: Grenze ändern", "Click the name to change limit"));
         seal(RX, 0, d.armorWarn, "armorWarn");
+        gear(RX, 0, "armorPercent");
         tag(RX, 0, armor, "!", 0xFFB0302A);
         row(RX, 1, "iron_pickaxe", t("Werkzeug-Warnung", "Tool warning"), t("Fast kaputt", "Almost broken"),
                 "toolWarn", t("Hotbar und Off-Hand, gleiche Grenze.", "Hotbar and off hand, same limit."));
@@ -321,10 +326,12 @@ final class Book {
         row(RX, 2, "hopper", drop, t("Zweimal drücken", "Press twice"), "openDrop",
                 t("Klick auf den Namen: Items wählen", "Click the name to pick items"));
         seal(RX, 2, d.dropGuard, "dropGuard");
+        gear(RX, 2, "openDrop");
         tag(RX, 2, drop, "2x", 0xFF3D5F8C);
         row(RX, 3, "experience_bottle", t("Effekt-Timer", "Effect timer"), t("Restzeit anzeigen", "Show time left"),
                 "moveEffects", t("Klick auf den Namen: Ort und Größe", "Click the name: place and size"));
         seal(RX, 3, d.effectTimer, "effectTimer");
+        gear(RX, 3, "moveEffects");
 
         sticky(LC - 22, PY + PH - 90, t("Vor dem Kampf:", "Before a fight:"), t("PvP-Modus an!", "PvP mode on!"));
         panel(RX, PY + 199, 61, t("Deine Ausrüstung", "Your gear"), true);
@@ -397,6 +404,7 @@ final class Book {
         row(RX, 0, "bell", t("MSG-Ton", "MSG sound"), d.tone, "nextTone",
                 t("Klick auf den Namen: nächster Ton", "Click the name: next sound"));
         seal(RX, 0, d.msgSound, "msgSound");
+        gear(RX, 0, "nextTone");
         row(RX, 1, "feather", t("Schnell antworten", "Quick reply"), t("MSG anklicken", "Click a MSG"),
                 "quickReply", t("Chat öffnen und MSG anklicken.", "Open chat and click a MSG."));
         seal(RX, 1, d.quickReply);
@@ -482,6 +490,7 @@ final class Book {
         row(LX, 0, "bell", t("Namens-Alarm", "Name alert"), t("Ton bei deinem Namen", "Sound on your name"),
                 "openWords", t("Klick auf den Namen: mehr Wörter", "Click the name for more words"));
         seal(LX, 0, d.nameAlarm, "nameAlarm");
+        gear(LX, 0, "openWords");
         row(LX, 1, "spyglass", t("Chat-Suche", "Chat search"), t("Alte Nachrichten", "Old messages"),
                 "openSearch", t("Sucht im Chat seit dem Start.", "Searches the chat since start."));
         button(LX + CW, rowY(1) + 5, t("Öffnen", "Open"), "openSearch", null);
@@ -494,9 +503,11 @@ final class Book {
         row(RX, 1, "arrow", t("Fadenkreuz", "Crosshair"), t("Selbst gemalt", "Painted by you"), "openLook",
                 t("Klick auf den Namen: malen", "Click the name to paint"));
         seal(RX, 1, d.crosshair, "crosshair");
+        gear(RX, 1, "openLook");
         row(RX, 2, "item_frame", t("Block-Umriss", "Block outline"), t("Farbiger Rahmen", "Coloured frame"),
                 "openLook2", t("Klick auf den Namen: Farbe", "Click the name for colour"));
         seal(RX, 2, d.outline, "outline");
+        gear(RX, 2, "openLook2");
 
         panel(LX, PY + 164, 72, t("Notizen", "Notes"), false);
         over(LX, PY + 164, CW, 72, "openNotes", (String[]) null);
@@ -808,10 +819,29 @@ final class Book {
             case "openColour" -> 66;
             case "openMessages", "openSearch", "openNotes", "openCommands", "openIgnore", "openReport",
                     "tracker" -> 62;
-            case "size:0", "book:0" -> 36;
+            case "size:0", "book:0", "alarms", "moveTotems", "openRing", "openPop", "armorPercent", "openDrop",
+                    "moveEffects", "nextTone", "openWords", "openLook", "openLook2" -> 40;
             case "awayMinutes", "payLimit" -> 38;
             default -> 18;
         };
+    }
+
+    private static final String[] COG = {"...###...", ".#.###.#.", ".#######.", "###...###", "###...###",
+            "###...###", ".#######.", ".#.###.#.", "...###..."};
+
+    /** Goldknopf mit Zahnrad für die Zeilen, bei denen es noch mehr einzustellen gibt. */
+    private void gear(int x, int i, String id) {
+        int left = x + CW - 36, y = rowY(i) + 5;
+        boolean hover = over(left, y, 17, 15, id, t("Mehr einstellen", "More settings"));
+        cut(left, y + 1, 17, 15, 0xFFCDB684, 3);
+        cut(left, y, 17, 15, BROWN, 3);
+        cut(left + 1, y + 1, 15, 13, hover ? 0xFFFFE08A : GOLD, 2);
+        fill(left + 3, y + 2, 11, 1, 0xFFFFF0B0);
+        for (int r = 0; r < 9; r++) {
+            for (int c2 = 0; c2 < 9; c2++) {
+                if (COG[r].charAt(c2) == '#') fill(left + 4 + c2, y + 3 + r, 1, 1, 0xFF3A2414);
+            }
+        }
     }
 
     /** Smaragd als Schalter. Ohne eigenen Namen schaltet ein Klick auf die ganze Zeile. */

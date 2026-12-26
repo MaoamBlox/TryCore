@@ -1789,8 +1789,23 @@ public class TryCore implements ClientModInitializer {
 
         @Override
         public void texture(String path, int x, int y, int w, int h, int tint) {
-            Compat.blit(g, Identifier.withDefaultNamespace("textures/" + path + ".png"),
-                    x, y, 0f, 0f, w, h, w, h, tint);
+            Identifier id = Identifier.withDefaultNamespace("textures/" + path + ".png");
+            // Animierte Bilder aus Texturenpaketen stehen untereinander: nur das erste zeigen
+            Compat.blit(g, id, x, y, 0f, 0f, w, h, w, h * frames.computeIfAbsent(id, SettingsScreen::frames), tint);
+        }
+
+        private final Map<Identifier, Integer> frames = new HashMap<>();
+
+        /** Wie viele Bilder untereinander in der Datei stehen. */
+        private static int frames(Identifier id) {
+            var resource = Minecraft.getInstance().getResourceManager().getResource(id);
+            if (resource.isEmpty()) return 1;
+            try (var stream = resource.get().open();
+                 var image = com.mojang.blaze3d.platform.NativeImage.read(stream)) {
+                return Math.max(1, image.getHeight() / image.getWidth());
+            } catch (IOException e) {
+                return 1;
+            }
         }
 
         @Override
@@ -3425,7 +3440,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.38.2 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.39.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3486,7 +3501,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.38.2 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.39.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {

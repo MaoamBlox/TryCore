@@ -1,7 +1,7 @@
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.7'
 }
-version = '0.38.2'
+version = '0.39.0'
 // Eine Datei für 26.1.2 bis 26.3 (gebaut mit 26.2)
 def family = '26.1.2-26.3'
 base { archivesName = 'TryCore' }
