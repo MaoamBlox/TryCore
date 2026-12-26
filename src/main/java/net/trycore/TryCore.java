@@ -80,6 +80,8 @@ public class TryCore implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        // Zuerst die Sicherung: holt fehlende Einstellungen zurück, bevor sie geladen werden
+        Backup.start(FabricLoader.getInstance().getConfigDir(), Backup.FOLDER, java.time.LocalDate.now());
         config = Config.load();
 
         // Eigene Überschrift "TryCore" in der Tastenbelegung
@@ -90,6 +92,12 @@ public class TryCore implements ClientModInitializer {
                 new KeyMapping("key.trycore.messages", Keys.code("KEY_G"), category));
 
         settings = Settings.load();
+        // Tastencodes sind ab 26.3 andere: Schnellbefehl-Tasten aus der anderen Version leeren
+        if (settings.sdlKeys != Keys.SDL) {
+            settings.commands.forEach(command -> command.key = -1);
+            settings.sdlKeys = Keys.SDL;
+            settings.save();
+        }
         // 162 ist auf deutschen Tastaturen die Taste < neben Y
         menuKey = KeyMappingHelper.registerKeyMapping(
                 new KeyMapping("key.trycore.settings", Keys.ANGLE, category));
@@ -1484,6 +1492,7 @@ public class TryCore implements ClientModInitializer {
     static final class Settings {
         boolean enabled = true;
         boolean pvpMode = false;
+        boolean sdlKeys = false;
         boolean history = true;
         int size = 100;
         double posX = -1;
@@ -1599,7 +1608,11 @@ public class TryCore implements ClientModInitializer {
 
         void save() {
             try {
-                Files.writeString(file(), new Gson().toJson(this));
+                // Erst daneben schreiben: ein Absturz macht so nie die Datei kaputt
+                Path temp = file().resolveSibling("trycore-settings.json.neu");
+                Files.writeString(temp, new Gson().toJson(this));
+                Files.move(temp, file(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                Backup.save(file(), Backup.FOLDER);
             } catch (IOException e) {
                 System.err.println("[TryCore] Einstellungen nicht gespeichert: " + e.getMessage());
             }
@@ -3387,7 +3400,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.34.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.35.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3448,7 +3461,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.34.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.35.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3483,6 +3496,7 @@ public class TryCore implements ClientModInitializer {
             history = next;
             try {
                 Files.writeString(historyFile(), new Gson().toJson(next));
+                Backup.save(historyFile(), Backup.FOLDER);
             } catch (IOException e) {
                 System.err.println("[TryCore] Verlauf nicht gespeichert: " + e.getMessage());
             }
