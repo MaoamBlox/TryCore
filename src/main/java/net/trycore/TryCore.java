@@ -2143,7 +2143,7 @@ public class TryCore implements ClientModInitializer {
             }
             LocalPlayer player = Minecraft.getInstance().player;
             switch (id) {
-                case "dcOpen" -> net.minecraft.util.Util.getPlatform().openUri(URI.create(DISCORD));
+                case "dcOpen" -> Compat.open(URI.create(DISCORD));
                 case "dcCopy" -> {
                     Minecraft.getInstance().keyboardHandler.setClipboard(DISCORD);
                     copiedUntil = System.currentTimeMillis() + 2000;

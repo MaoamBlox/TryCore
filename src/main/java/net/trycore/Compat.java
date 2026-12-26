@@ -75,6 +75,25 @@ final class Compat {
         });
     }
 
+    /** Link im Browser öffnen. Die Methode heißt nicht in jeder Version gleich. */
+    static void open(java.net.URI link) {
+        Object platform = net.minecraft.util.Util.getPlatform();
+        for (Method method : platform.getClass().getMethods()) {
+            Class<?>[] types = method.getParameterTypes();
+            if (types.length != 1 || !method.getName().startsWith("open")) continue;
+            Object argument = types[0] == java.net.URI.class ? link : types[0] == String.class ? link.toString() : null;
+            if (argument == null) continue;
+            try {
+                method.invoke(platform, argument);
+                return;
+            } catch (ReflectiveOperationException e) {
+                System.err.println("[TryCore] Link ging nicht auf: " + e);
+            }
+        }
+        // Zur Not den Link kopieren, dann kann man ihn selbst einfügen
+        net.minecraft.client.Minecraft.getInstance().keyboardHandler.setClipboard(link.toString());
+    }
+
     static void beforeExtract(Screen screen, Runnable action) {
         ScreenEvents.beforeExtract(screen).register((s, graphics, mouseX, mouseY, tick) -> action.run());
     }
