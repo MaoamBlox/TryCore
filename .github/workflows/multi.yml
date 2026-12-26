@@ -22,13 +22,10 @@ jobs:
           jar=$(find ~/.gradle/caches/fabric-loom/${{ matrix.mc }} -name 'minecraft-client*.jar' | head -1)
           cp="$jar:$(find ~/.gradle . -name '*.jar' | grep -E 'fabric-(rendering-v1|screen-api|api-base)' | tr '\n' ':')"
           echo "=== ${{ matrix.mc }}"
-          unzip -l $jar | grep -oE 'net/minecraft/\S*(RenderPipelines|SoundEventListener|BlendPipelines|GuiPipelines)\S*\.class'
-          unzip -l $jar | grep -oE 'com/mojang/blaze3d/pipeline/\S*\.class'
-          for c in net.minecraft.client.sounds.SoundEventListener net.minecraft.network.chat.FormattedText 'net.minecraft.network.chat.FormattedText$StyledContentConsumer' net.minecraft.client.input.MouseButtonEvent \
-              net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry \
-              'net.fabricmc.fabric.api.client.screen.v1.ScreenEvents$BeforeExtract' 'net.fabricmc.fabric.api.client.screen.v1.ScreenEvents$AfterExtract' \
-              'net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents$AllowMouseClick' net.fabricmc.fabric.api.client.screen.v1.ScreenEvents; do
-            javap -cp "$cp" "$c" 2>&1
-          done
-          javap -cp "$cp" net.minecraft.client.gui.GuiGraphicsExtractor | grep -E ' blit\('
+          unzip -l $jar | grep -oE 'net/minecraft/client/(gui|renderer)\S*(Pipeline)\S*\.class' | grep -v '\$'
+          javap -cp "$cp" -constants net.minecraft.client.gui.GuiPipeline net.minecraft.client.MouseHandler net.minecraft.client.gui.Gui 2>&1 | grep -iE 'class|interface|mouse|pos|scaled|GUI_|pipeline'
+          for c in net.minecraft.client.renderer.pipeline.RenderPipelines net.minecraft.client.gui.GuiPipelines net.minecraft.client.renderer.RenderPipelines; do javap -cp "$cp" "$c" 2>&1 | grep GUI_TEXTURED; done
+          for f in $(unzip -l $jar | grep -oE 'net/minecraft/client/\S+\.class' | grep Pipelines | grep -v '\$'); do echo "$f"; javap -cp $jar ${f%.class} 2>/dev/null | grep -E 'GUI_TEXTURED\b'; done
+          javap -cp "$cp" com.mojang.blaze3d.platform.Window | grep -E 'int get.*(Width|Height)'
+          gradle build -Pminecraft_version=${{ matrix.mc }} -Pfabric_api_version=${{ matrix.api }} 2>&1 | grep -A3 'error:' | sed "s#$PWD/##"
           true
