@@ -2,23 +2,17 @@ name: look
 on: { push: { branches: [multi] } }
 jobs:
   look:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { mc: '26.4.1', api: '0.170.1+26.4.1' }
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '25' }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '9.8.0', cache-disabled: true }
+        with: { gradle-version: '9.8.0' }
       - run: |
-          v="${{ matrix.api }}"
-          test -n "$v" || v=$(curl -sf https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml | grep -oE "<version>[^<]*\+${{ matrix.mc }}</version>" | sed -E 's/<[^>]+>//g' | sort -V | tail -1)
-          echo "api=$v"
-          gradle build -q -Pminecraft_version=${{ matrix.mc }} -Pfabric_api_version=$v >/dev/null 2>&1
-          jar=$(find ~/.gradle/caches/fabric-loom/${{ matrix.mc }} -name 'minecraft-client*.jar' | head -1)
-          javap -p -cp $jar net.minecraft.client.gui.components.inventory.SlotWidget net.minecraft.world.inventory.Slot | sed "s/^/R /"
-          true
+          for mc in 26.2 26.3; do
+            api=$(curl -sf https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml | grep -oE "<version>[^<]*\+$mc</version>" | sed -E 's/<[^>]+>//g' | sort -V | tail -1)
+            gradle build -q -Pminecraft_version=$mc -Pfabric_api_version=$api >/dev/null 2>&1 || true
+            cp=$(gradle -q printClasspath -Pminecraft_version=$mc -Pfabric_api_version=$api | grep '^CP=' | cut -c4-)
+            javap -cp "$cp" -constants com.mojang.blaze3d.platform.InputConstants | grep -E 'KEY_(G|A|RSHIFT|LSHIFT|ESCAPE|DELETE|GRAVE|COMMA|PERIOD) |WORLD|NONUS|LESS|MOUSE_BUTTON_LEFT' | sed "s/^/R $mc /"
+          done
