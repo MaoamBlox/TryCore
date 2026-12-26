@@ -20,5 +20,5 @@ jobs:
           echo "api=$v"
           gradle build -q -Pminecraft_version=${{ matrix.mc }} -Pfabric_api_version=$v >/dev/null 2>&1
           jar=$(find ~/.gradle/caches/fabric-loom/${{ matrix.mc }} -name 'minecraft-client*.jar' | head -1)
-          javap -p -cp $jar net.minecraft.client.gui.screens.inventory.AbstractContainerScreen | grep -E 'Slot|extends' | sed "s/^/R /"
+          javap -p -cp $jar net.minecraft.client.gui.components.inventory.SlotWidget net.minecraft.world.inventory.Slot | sed "s/^/R /"
           true
