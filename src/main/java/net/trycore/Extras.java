@@ -22,7 +22,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import org.lwjgl.glfw.GLFW;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -391,8 +390,7 @@ final class Extras {
     }
 
     private static boolean mouseDown() {
-        return GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+        return Keys.leftMouse();
     }
 
     // ---------- Chat-Suche ----------
@@ -570,10 +568,9 @@ final class Extras {
 
     /** Ein Tastendruck schickt den Befehl genau einmal. Gedrückt halten wiederholt nichts. */
     private static void commandKeys(Minecraft client) {
-        long window = client.getWindow().handle();
         for (int i = 0; i < Math.min(COMMANDS, TryCore.settings.commands.size()); i++) {
             QuickCommand quick = TryCore.settings.commands.get(i);
-            boolean down = quick.key > 0 && GLFW.glfwGetKey(window, quick.key) == GLFW.GLFW_PRESS;
+            boolean down = quick.key > 0 && Keys.keyDown(quick.key);
             boolean pressed = down && !held[i];
             held[i] = down;
             if (!pressed || TryCore.currentScreen() != null || client.player == null) continue;
@@ -608,7 +605,7 @@ final class Extras {
                 final int index = i;
                 String key = waiting == i ? t("> Taste <", "> key <")
                         : quick.key <= 0 ? t("Keine Taste", "No key")
-                        : InputConstants.Type.KEYSYM.getOrCreate(quick.key).getDisplayName().getString();
+                        : Keys.KEYBOARD.getOrCreate(quick.key).getDisplayName().getString();
                 addRenderableWidget(Button.builder(Component.literal(key), b -> {
                     waiting = index;
                     rebuildWidgets();
@@ -621,10 +618,10 @@ final class Extras {
         @Override
         public boolean keyPressed(KeyEvent event) {
             if (waiting < 0) return super.keyPressed(event);
-            int key = event.key();
+            int key = InputConstants.getKey(event).getValue();
             // Esc bricht ab, Entf und Rücktaste löschen die Taste
-            if (key == 261 || key == 259) command(waiting).key = -1;
-            else if (key != 256) command(waiting).key = key;
+            if (key == InputConstants.KEY_DELETE || key == InputConstants.KEY_BACKSPACE) command(waiting).key = -1;
+            else if (key != InputConstants.KEY_ESCAPE) command(waiting).key = key;
             held[waiting] = true;
             waiting = -1;
             rebuildWidgets();

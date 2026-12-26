@@ -1,28 +1,43 @@
 name: build
 on:
   push:
-    branches: [main]
+    branches: [main, multi]
   workflow_dispatch:
 permissions:
   contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ['26.1.2', '26.2', '26.3', '26.4.1']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '25' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '9.8.0' }
-      - run: gradle build
-      - uses: actions/upload-artifact@v4
-        with: { name: TryCore, path: build/libs/*.jar }
-      # Fertige Datei zusätzlich in den Zweig "builds" legen (immer nur die neueste)
-      - name: Datei in Zweig builds legen
+      - name: Passende Fabric API suchen
+        id: api
         run: |
-          mkdir out && cp build/libs/*.jar out/
-          rm -f out/*-sources.jar
+          v=$(curl -sf https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml | grep -oE "<version>[^<]*\+${{ matrix.mc }}</version>" | sed -E 's/<[^>]+>//g' | sort -V | tail -1)
+          test -n "$v" && echo "v=$v" >> "$GITHUB_OUTPUT"
+      - run: gradle build -Pminecraft_version=${{ matrix.mc }} -Pfabric_api_version=${{ steps.api.outputs.v }}
+      - uses: actions/upload-artifact@v4
+        with: { name: 'TryCore-${{ matrix.mc }}', path: build/libs/*.jar }
+  publish:
+    # Fertige Dateien zusätzlich in den Zweig "builds" legen (immer nur die neuesten)
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: Dateien in Zweig builds legen
+        run: |
           cd out
+          rm -f *-sources.jar
           git init -q -b builds
           git add .
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Build $GITHUB_SHA"

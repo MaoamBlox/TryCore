@@ -1,7 +1,13 @@
 plugins {
     id 'net.fabricmc.fabric-loom' version '1.19.7'
 }
-version = '0.32.0'
+version = '0.33.0'
+// Bis 26.2 nutzt Minecraft GLFW für Tastatur und Maus, danach SDL
+def oldInput = minecraft_version.startsWith('26.1') || minecraft_version.startsWith('26.2')
+sourceSets.main.java.srcDir(oldInput ? 'src/glfw/java' : 'src/sdl/java')
+// 26.4.1 -> Datei für alle 26.4.x
+def family = minecraft_version.startsWith('26.1') ? minecraft_version : minecraft_version.tokenize('.').take(2).join('.')
+base { archivesName = 'TryCore' }
 group = 'net.trycore'
 
 dependencies {
@@ -9,9 +15,11 @@ dependencies {
     implementation "net.fabricmc:fabric-loader:${loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
 }
+tasks.named('jar') { archiveVersion = "${project.version}-mc${family}" }
 processResources {
     inputs.property 'version', version
-    filesMatching('fabric.mod.json') { expand 'version': version }
+    inputs.property 'mc', family
+    filesMatching('fabric.mod.json') { expand 'version': version, 'mc': family }
 }
 tasks.withType(JavaCompile).configureEach {
     options.release = 25

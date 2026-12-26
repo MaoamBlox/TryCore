@@ -17,7 +17,6 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
-import org.lwjgl.glfw.GLFW;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.component.DataComponents;
 import com.google.gson.Gson;
@@ -190,7 +189,7 @@ public class TryCore implements ClientModInitializer {
             if (screen instanceof AbstractContainerScreen<?> inventory) guardInventory(inventory);
             if (screen instanceof ChatScreen) {
                 ScreenMouseEvents.allowMouseClick(screen).register((s, event) ->
-                        !(event.button() == 0 && clickPrivate(event.x(), event.y())));
+                        !(event.button() == InputConstants.MOUSE_BUTTON_LEFT && clickPrivate(event.x(), event.y())));
             }
             ScreenEvents.beforeExtract(screen).register((s, graphics, mouseX, mouseY, tick) -> hovered = null);
             ScreenEvents.afterExtract(screen).register((s, graphics, mouseX, mouseY, tick) -> {
@@ -266,9 +265,7 @@ public class TryCore implements ClientModInitializer {
         ItemStack hand = player.getMainHandItem();
         if (!needsDoubleDrop(hand)) return;
         while (client.options.keyDrop.consumeClick()) {
-            if (confirmDrop(player, hand) && player.drop(client.hasControlDown())) {
-                player.swing(InteractionHand.MAIN_HAND);
-            }
+            if (confirmDrop(player, hand)) Keys.drop(client, player);
             // Item kann nach dem Droppen weg oder ein anderes sein
             hand = player.getMainHandItem();
             if (!needsDoubleDrop(hand)) break;
@@ -370,12 +367,7 @@ public class TryCore implements ClientModInitializer {
     /** Ist die Taste gerade wirklich gedrückt? (geht auch im Inventar) */
     private static boolean held(KeyMapping mapping) {
         InputConstants.Key key = KeyMappingHelper.getBoundKeyOf(mapping);
-        if (key.getValue() < 0) return false;
-        long window = Minecraft.getInstance().getWindow().handle();
-        if (key.getType() == InputConstants.Type.MOUSE) {
-            return GLFW.glfwGetMouseButton(window, key.getValue()) == GLFW.GLFW_PRESS;
-        }
-        return GLFW.glfwGetKey(window, key.getValue()) == GLFW.GLFW_PRESS;
+        return Keys.down(key);
     }
 
     /** Das Feld ist in Minecraft geschützt, deshalb per Reflection. */
@@ -587,25 +579,36 @@ public class TryCore implements ClientModInitializer {
             super(Component.literal(t("TryCore Pop-Effekte", "TryCore Pop Effects")));
         }
 
+        private static final int[] HEX_KEYS = {
+                InputConstants.KEY_0, InputConstants.KEY_1, InputConstants.KEY_2, InputConstants.KEY_3,
+                InputConstants.KEY_4, InputConstants.KEY_5, InputConstants.KEY_6, InputConstants.KEY_7,
+                InputConstants.KEY_8, InputConstants.KEY_9, InputConstants.KEY_A, InputConstants.KEY_B,
+                InputConstants.KEY_C, InputConstants.KEY_D, InputConstants.KEY_E, InputConstants.KEY_F,
+                InputConstants.KEY_NUMPAD0, InputConstants.KEY_NUMPAD1, InputConstants.KEY_NUMPAD2,
+                InputConstants.KEY_NUMPAD3, InputConstants.KEY_NUMPAD4, InputConstants.KEY_NUMPAD5,
+                InputConstants.KEY_NUMPAD6, InputConstants.KEY_NUMPAD7, InputConstants.KEY_NUMPAD8,
+                InputConstants.KEY_NUMPAD9};
+
         @Override
         public boolean keyPressed(KeyEvent event) {
             if (editing < 0) {
-                if (picking >= 0 && event.key() == 256) {          // Esc schließt nur die Farbauswahl
+                if (picking >= 0 && InputConstants.getKey(event).getValue() == InputConstants.KEY_ESCAPE) {          // Esc schließt nur die Farbauswahl
                     picking = -1;
                     return true;
                 }
                 return super.keyPressed(event);
             }
-            int key = event.key();
-            if (key == 256 || key == 257 || key == 335) {          // Esc oder Enter
+            int key = InputConstants.getKey(event).getValue();
+            if (key == InputConstants.KEY_ESCAPE || key == InputConstants.KEY_RETURN
+                    || key == InputConstants.KEY_NUMPADENTER) {          // Esc oder Enter
                 editing = -1;
-            } else if (key == 259 && !typed.isEmpty()) {           // Löschen
+            } else if (key == InputConstants.KEY_BACKSPACE && !typed.isEmpty()) {           // Löschen
                 typed = typed.substring(0, typed.length() - 1);
             } else {
                 char c = 0;
-                if (key >= 48 && key <= 57) c = (char) key;
-                if (key >= 320 && key <= 329) c = (char) ('0' + key - 320);
-                if (key >= 65 && key <= 70) c = (char) key;
+                for (int i = 0; i < HEX_KEYS.length; i++) {
+                    if (key == HEX_KEYS[i]) c = "0123456789ABCDEF0123456789".charAt(i);
+                }
                 if (c != 0 && typed.length() < 6) typed += c;
                 if (typed.length() == 6) {
                     setColor(editing, Integer.parseInt(typed, 16));
@@ -657,8 +660,7 @@ public class TryCore implements ClientModInitializer {
             float ox = (width - PW * scale) / 2, oy = (height - PH * scale) / 2;
             mx = (mouseX - ox) / scale;
             my = (mouseY - oy) / scale;
-            down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            down = Keys.leftMouse();
             clicked = down && !wasDown;
             wasDown = down;
             if (!down && dragging != null) {
@@ -1448,8 +1450,7 @@ public class TryCore implements ClientModInitializer {
 
     /** Fenster im Menü mit gedrückter linker Maustaste verschieben. */
     private static void drag(Screen menu, int mouseX, int mouseY) {
-        boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+        boolean down = Keys.leftMouse();
         if (down && !mouseWasDown && mouseX >= panelX && mouseX < panelX + panelW
                 && mouseY >= panelY && mouseY < panelY + panelH) {
             dragging = true;
@@ -1656,8 +1657,7 @@ public class TryCore implements ClientModInitializer {
             float ox = (width - PW * scale) / 2, oy = (height - PH * scale) / 2;
             mx = (mouseX - ox) / scale;
             my = (mouseY - oy) / scale;
-            boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            boolean down = Keys.leftMouse();
             clicked = down && !wasDown;
             wasDown = down;
             tip = null;
@@ -2664,8 +2664,7 @@ public class TryCore implements ClientModInitializer {
 
         void draw(GuiGraphicsExtractor g, int mouseX, int mouseY) {
             drawPrivateChat(g, true);
-            boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            boolean down = Keys.leftMouse();
             if (down && !wasDown && mouseX >= chatBoxX && mouseX < chatBoxX + chatBoxW
                     && mouseY >= chatBoxY && mouseY < chatBoxY + chatBoxH) {
                 dragging = true;
@@ -3013,8 +3012,7 @@ public class TryCore implements ClientModInitializer {
             String size = t("Größe: ", "Size: ") + settings.effectSize + " %";
             g.text(Minecraft.getInstance().font, size, (width - Minecraft.getInstance().font.width(size)) / 2,
                     46, 0xFFFFFFFF);
-            boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            boolean down = Keys.leftMouse();
             if (down && !wasDown && mouseX >= effectBoxX && mouseX < effectBoxX + effectBoxW
                     && mouseY >= effectBoxY && mouseY < effectBoxY + effectBoxH) {
                 dragging = true;
@@ -3083,8 +3081,7 @@ public class TryCore implements ClientModInitializer {
         void draw(GuiGraphicsExtractor g, int mouseX, int mouseY) {
             drawTotems(g);
             PopScreen.box(g, totemX - 2, totemY - 2, TOTEM_W + 4, TOTEM_H + 4, 0, Extras.accent());
-            boolean down = GLFW.glfwGetMouseButton(Minecraft.getInstance().getWindow().handle(),
-                    GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
+            boolean down = Keys.leftMouse();
             if (down && !wasDown && mouseX >= totemX - 2 && mouseX < totemX + TOTEM_W + 2
                     && mouseY >= totemY - 2 && mouseY < totemY + TOTEM_H + 2) {
                 dragging = true;
@@ -3387,7 +3384,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.32.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.33.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3448,7 +3445,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.32.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.33.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
