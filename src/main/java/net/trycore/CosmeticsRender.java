@@ -194,7 +194,7 @@ final class CosmeticsRender {
         float width = font.width(text);
         pose.pushPose();
         pose.translate(offset.x, offset.y, offset.z);
-        pose.mulPose(camera.orientation);
+        pose.last().rotate(camera.orientation);
         pose.scale((float) scale, (float) -scale, (float) scale);
         context.submitNodeCollector().submitText(pose, -width / 2, 0, text, false, Font.DisplayMode.NORMAL, BRIGHT,
                 color, 0x60000000, 0);
