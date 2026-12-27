@@ -26,6 +26,10 @@ final class Book {
 
     record Line(String icon, String name, String value) {}
 
+    /** Ein Kampf. result: 1 Sieg, -1 Tod, 0 offen. */
+    record Fight(String opponent, int seconds, int result, int hits, int taken, int pops, int ownPops,
+                 int apples, int pearls, double health) {}
+
     record Gear(String icon, double left) {}      // left < 0: leerer Platz
 
     static final class Data {
@@ -55,6 +59,9 @@ final class Book {
         // Chat
         boolean chatSplit, timestamps, msgSound, quickReply;
         double watchSec;
+        List<Fight> fights = new ArrayList<>();
+        boolean fightReport;
+        int wins, losses;
         String watchTime = "00:00", watchTenth = ",0", timerText = "", watchTone = "", watchKeys = "";
         boolean watchRunning, watchSound, calcButton, copied;
         int watchSize = 100, calcSize = 100;
@@ -100,9 +107,9 @@ final class Book {
             CREAM = 0xFFFBEECB, SAND = 0xFFF0D9A0, GOOD = 0xFF8FF5B8, BAD = 0xFFFF8A7A, GOLD = 0xFFE6BD55,
             WINE = 0xFF4A1822, DARKGREEN = 0xFF2F7D4F, BROWN = 0xFF8A6420, TAG = 0xFFFFF6DC;
     private static final String[] TAB_ICONS = {"name_tag", "emerald", "diamond_sword", "writable_book", "comparator",
-            "nether_star", "filled_map", "bundle", "oak_door", "clock_00", "calc", "writable_book"};
+            "nether_star", "filled_map", "bundle", "oak_door", "clock_00", "calc", "writable_book", "cup"};
     private static final int[] TAB_COLOURS = {0xFF7D8F5A, 0xFF3F7D63, 0xFF9C2F2A, 0xFF4A6A8F, 0xFF7A6A55,
-            0xFF6E5187, 0xFFB08A3E, 0xFF8C5A36, 0xFF5D6B6B, 0xFF8A5E2C, 0xFF2F6E68, 0xFF5B63C4};
+            0xFF6E5187, 0xFFB08A3E, 0xFF8C5A36, 0xFF5D6B6B, 0xFF8A5E2C, 0xFF2F6E68, 0xFF5B63C4, 0xFF7A2E2E};
 
     private final Canvas c;
     private final Data d;
@@ -137,6 +144,7 @@ final class Book {
             case 9 -> watch();
             case 10 -> calc();
             case 11 -> discord();
+            case 12 -> fights();
             default -> prices();
         }
         center(LC, PY + PH - 13, String.valueOf(d.tab * 2 + 1), SOFT);
@@ -152,19 +160,20 @@ final class Book {
     private void tabs() {
         String[] names = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General"),
                 "Extras", t("Statistik", "Statistics"), "Orders", t("Willkommen zurück", "Welcome back"),
-                t("Stoppuhr", "Stopwatch"), t("Rechner", "Calculator"), "Discord"};
+                t("Stoppuhr", "Stopwatch"), t("Rechner", "Calculator"), "Discord", t("Kampf-Bericht", "Fight report")};
         for (int i = 0; i < names.length; i++) {
-            int y = BY + 14 + i * 25, w = i == d.tab ? 34 : 24, x = BX + BW;
-            boolean hover = over(x, y, w, 23, "tab:" + i, names[i]);
+            int y = BY + 13 + i * 23, w = i == d.tab ? 34 : 24, x = BX + BW;
+            boolean hover = over(x, y, w, 21, "tab:" + i, names[i]);
             if (hover && i != d.tab) w = 28;
-            fill(x, y + 2, w - 2, 23, 0x6E000000);
-            fill(x, y, w - 3, 23, TAB_COLOURS[i]);
-            fill(x + w - 3, y + 1, 1, 21, TAB_COLOURS[i]);
-            fill(x + w - 2, y + 2, 1, 19, TAB_COLOURS[i]);
-            fill(x + w - 1, y + 3, 1, 17, TAB_COLOURS[i]);
+            fill(x, y + 2, w - 2, 21, 0x6E000000);
+            fill(x, y, w - 3, 21, TAB_COLOURS[i]);
+            fill(x + w - 3, y + 1, 1, 19, TAB_COLOURS[i]);
+            fill(x + w - 2, y + 2, 1, 17, TAB_COLOURS[i]);
+            fill(x + w - 1, y + 3, 1, 15, TAB_COLOURS[i]);
             fill(x, y + 1, w - 4, 1, 0x50FFFFFF);
             if (TAB_ICONS[i].equals("calc")) calcIcon(x + w - 23, y);
-            else item(TAB_ICONS[i], x + w - 22, y + 4);
+            else if (TAB_ICONS[i].equals("cup")) cup(x + w - 21, y + 2);
+            else item(TAB_ICONS[i], x + w - 22, y + 2);
         }
     }
 
@@ -885,6 +894,96 @@ final class Book {
         button(RX + CW - 10, PY + 201, d.copied ? t("Kopiert!", "Copied!") : t("Link kopieren", "Copy link"), "dcCopy", null);
         slip(RX + 30, PY + 250, t("Bring Freunde mit!", "Bring friends!"), "emerald", 0xFFD9EFD2, -2);
         flower("cornflower", "emerald");
+    }
+
+    private void duel(int y, String icon, String label, int me, int other) {
+        int mid = LX + CW / 2, max = Math.max(1, Math.max(me, other));
+        item(icon, mid - 8, y - 3);
+        center(mid, y + 14, label, SAND);
+        textRight(String.valueOf(me), mid - 16, y, CREAM);
+        text(String.valueOf(other), mid + 16, y, CREAM);
+        int a = 52 * me / max, b = 52 * other / max;
+        fill(mid - 34 - 52, y + 2, 52, 5, 0xFF6A2A34); fill(mid - 34 - a, y + 2, a, 5, 0xFF4FD98A);
+        fill(mid + 35, y + 2, 52, 5, 0xFF6A2A34); fill(mid + 35, y + 2, b, 5, 0xFFFF7A6A);
+    }
+
+    private static String length(int seconds) {
+        return seconds / 60 + ":" + (seconds % 60 < 10 ? "0" : "") + seconds % 60;
+    }
+
+    private String result(Fight f) {
+        return f.result() > 0 ? t("Sieg", "Win") : f.result() < 0 ? t("Tod", "Death") : t("Offen", "Open");
+    }
+
+    private void fights() {
+        banners(t("Bericht", "Report"), "diamond_sword", t("Verlauf", "History"), "writable_book");
+        panel(LX, PY + 54, 190, t("Letzter Kampf", "Last fight"), true);
+        if (d.fights.isEmpty()) {
+            center(LX + CW / 2, PY + 130, t("Noch kein Kampf.", "No fight yet."), SAND);
+            center(LX + CW / 2, PY + 146, t("Er erscheint hier danach.", "It shows up here after."), SAND);
+        } else {
+            Fight f = d.fights.get(0);
+            center(LX + CW / 2, PY + 70, clip(t("Du  gegen  ", "You  vs  ") + f.opponent(), CW - 16), CREAM);
+            fill(LX + 14, PY + 82, CW - 28, 1, GOLD);
+            duel(PY + 92, "diamond_sword", t("Treffer", "Hits"), f.hits(), f.taken());
+            duel(PY + 122, "totem_of_undying", t("Totem-Pops", "Totem pops"), f.pops(), f.ownPops());
+            fill(LX + 14, PY + 148, CW - 28, 1, GOLD);
+            String[][] own = {{"golden_apple", String.valueOf(f.apples()), t("Goldäpfel", "Gaps")},
+                    {"ender_pearl", String.valueOf(f.pearls()), t("Perlen", "Pearls")},
+                    {"clock_00", length(f.seconds()), t("Dauer", "Time")}};
+            for (int k = 0; k < 3; k++) {
+                int x = LX + 20 + k * 62;
+                cut(x, PY + 156, 34, 26, 0xFF8A5E1C, 3);
+                cut(x + 1, PY + 157, 32, 24, 0xFFF3E2B4, 2);
+                item(own[k][0], x + 9, PY + 161);
+                center(x + 17, PY + 186, own[k][1], CREAM);
+                center(x + 17, PY + 198, own[k][2], SAND);
+            }
+            stamp(LX + 132, PY + 270, f.result() > 0 ? t("GEWONNEN!", "WON!")
+                    : f.result() < 0 ? t("VERLOREN", "LOST") : t("OFFEN", "OPEN"));
+            int full = (int) Math.ceil(Math.max(0, Math.min(1, f.health())) * 10);
+            for (int k = 0; k < 10; k++) {
+                c.texture("gui/sprites/hud/heart/container", LX + 4 + k * 9, PY + 281, 9, 9, -1);
+                if (k < full) c.texture("gui/sprites/hud/heart/full", LX + 4 + k * 9, PY + 281, 9, 9, -1);
+            }
+        }
+
+        panel(RX, PY + 54, 94, t("Letzte 5 Kämpfe", "Last 5 fights"), true);
+        if (d.fights.isEmpty()) center(RX + CW / 2, PY + 100, t("Noch leer", "Empty"), SAND);
+        for (int k = 0; k < Math.min(5, d.fights.size()); k++) {
+            Fight f = d.fights.get(k);
+            int y = PY + 68 + k * 15;
+            int colour = f.result() > 0 ? GOOD : f.result() < 0 ? BAD : SAND;
+            diamond(RX + 13, y + 4, 4, 0xFFF0D27A);
+            diamond(RX + 13, y + 4, 2, f.result() > 0 ? 0xFF1F9D55 : f.result() < 0 ? 0xFFB02A34 : 0xFF8A6420);
+            text(clip(f.opponent(), 84), RX + 24, y, CREAM);
+            text(length(f.seconds()), RX + 112, y, SAND);
+            textRight(result(f), RX + CW - 10, y, colour);
+        }
+        row(RX, 3, "paper", t("Kampf-Bericht", "Fight report"), t("An oder aus", "On or off"), "fightOn",
+                t("Merkt sich deine Kämpfe.", "Remembers your fights."));
+        seal(RX, 3, d.fightReport);
+        button(RX + CW - 4, PY + 196, d.sure ? t("Sicher?", "Sure?") : t("Leeren", "Clear"), "clearFights", null);
+        slip(RX + 16, PY + 236, d.wins + t(" Siege : ", " wins : ") + d.losses + t(" Tode", " deaths"),
+                "golden_apple", 0xFFD9EFD2, -2);
+        flower("poppy", "totem_of_undying");
+    }
+
+    private static final String[] CUP = {
+            "...kkkkkkkkkk...", "kkkkyyyyyyyokkkk", "kgokywyyyyyokgok", "kg.kywyyyyyok.ok", "kg.kywyyyyyok.ok",
+            "kgokywyyyyyokgok", ".kkkyyyyyyyokkk.", "....kyyyyyok....", ".....kyyyok.....", "......kyok......",
+            "......kyok......", ".....kyyyok.....", "...kkkkkkkkkk...", "...krrrrrrrrk...", "...krrrrrrrrk...",
+            "...kkkkkkkkkk..."};
+
+    /** Das Zeichen für den Kampf-Bericht: ein goldener Pokal, 16 x 16. */
+    void cup(int x, int y) {
+        for (int r = 0; r < 16; r++) for (int k = 0; k < 16; k++) {
+            int colour = switch (CUP[r].charAt(k)) {
+                case 'k' -> 0xFF3A2410; case 'y' -> 0xFFFFD24A; case 'o' -> 0xFFC68A1E; case 'g' -> 0xFFF0B83A;
+                case 'w' -> 0xFFFFF6C8; case 'r' -> 0xFF8C2A35; default -> 0;
+            };
+            if (colour != 0) fill(x + k, y + r, 1, 1, colour);
+        }
     }
 
     // ---------- Bausteine ----------

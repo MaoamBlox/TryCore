@@ -91,6 +91,7 @@ public class TryCore implements ClientModInitializer {
                 new KeyMapping("key.trycore.messages", Keys.code("KEY_G"), category));
 
         Watch.keys(category);
+        Fights.register();
         settings = Settings.load();
         // Tastencodes sind ab 26.3 andere: Schnellbefehl-Tasten aus der anderen Version leeren
         if (settings.sdlKeys != Keys.SDL) {
@@ -149,6 +150,7 @@ public class TryCore implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(Away::tick);
         ClientTickEvents.END_CLIENT_TICK.register(Sold::tick);
         ClientTickEvents.END_CLIENT_TICK.register(Watch::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(Fights::tick);
         ClientSendMessageEvents.ALLOW_COMMAND.register(Away::allowCommand);
         ClientTickEvents.END_CLIENT_TICK.register(client -> PURPLE = Extras.accent());
         Compat.crosshair(graphics -> {
@@ -447,6 +449,7 @@ public class TryCore implements ClientModInitializer {
                     popped = player;
                 }
             }
+            if (popped != null) Fights.pop(client, popped);
             if (popped != null && popped != client.player && settings.ringMode != 0 && ringAllowed(popped)) {
                 addRing(popped.position());
             }
@@ -1577,6 +1580,10 @@ public class TryCore implements ClientModInitializer {
         boolean inventoryValue = true;
         boolean alarmsOn = true;
         Map<String, Alarm> alarms = new HashMap<>();
+        boolean fightReport = true;
+        List<Book.Fight> fights = new ArrayList<>();
+        int fightWins = 0;
+        int fightLosses = 0;
         int timerSeconds = 0;
         int watchSize = 100;
         double watchX = -1;
@@ -1960,6 +1967,10 @@ public class TryCore implements ClientModInitializer {
                 inventory(d, player);
             }
             Watch.fill(d);
+            d.fightReport = settings.fightReport;
+            d.fights = new ArrayList<>(settings.fights);
+            d.wins = settings.fightWins;
+            d.losses = settings.fightLosses;
             d.copied = System.currentTimeMillis() < copiedUntil;
             Calc.fill(d);
             Tone alarm = TONES[Math.floorMod(settings.watchTone, TONES.length)];
@@ -2157,6 +2168,17 @@ public class TryCore implements ClientModInitializer {
             }
             LocalPlayer player = Minecraft.getInstance().player;
             switch (id) {
+                case "fightOn" -> settings.fightReport = !settings.fightReport;
+                case "clearFights" -> {
+                    if (System.currentTimeMillis() < confirmUntil) {
+                        settings.fights.clear();
+                        settings.fightWins = 0;
+                        settings.fightLosses = 0;
+                        confirmUntil = 0;
+                    } else {
+                        confirmUntil = System.currentTimeMillis() + 3000;
+                    }
+                }
                 case "dcOpen" -> Compat.open(URI.create(DISCORD));
                 case "dcCopy" -> {
                     Minecraft.getInstance().keyboardHandler.setClipboard(DISCORD);
@@ -3502,7 +3524,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.41.2 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.42.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3563,7 +3585,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.41.2 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.42.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
