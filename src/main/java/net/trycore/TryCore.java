@@ -447,13 +447,25 @@ public class TryCore implements ClientModInitializer {
                     popped = player;
                 }
             }
-            if (popped != null && popped != client.player && settings.ringMode != 0) addRing(popped.position());
+            if (popped != null && popped != client.player && settings.ringMode != 0 && ringAllowed(popped)) {
+                addRing(popped.position());
+            }
             if (popped == null || (popped == client.player && !settings.popSelf)) continue;
             if (settings.popChams) spawnChams(client, popped.position(), popped.yBodyRot);
         }
     }
 
     // ---------- Kreis ----------
+
+    private static final long RING_PAUSE_MS = 2000;
+    private static final Map<java.util.UUID, Long> lastRing = new HashMap<>();
+
+    /** Poppt dieselbe Person innerhalb von 2 Sekunden öfter, gibt es den Kreis nur einmal. */
+    private static boolean ringAllowed(Player player) {
+        long now = System.currentTimeMillis();
+        lastRing.values().removeIf(time -> now - time >= RING_PAUSE_MS);
+        return lastRing.putIfAbsent(player.getUUID(), now) == null;
+    }
 
     private record Ring(Vec3 center, long start, int style) {}
 
@@ -3490,7 +3502,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.41.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.41.2 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3551,7 +3563,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.41.1 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.41.2 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
