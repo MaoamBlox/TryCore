@@ -4,7 +4,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 
 /**
- * Die Animation beim Öffnen: Das Buch fällt herein, das Schloss springt auf, der Deckel klappt auf,
+ * Die Animation beim Öffnen: Das Buch fällt herein, der Deckel klappt auf,
  * eine Seite blättert um. Alle Maße in Buch-Pixeln (640 x 360).
  */
 final class BookOpen {
@@ -15,7 +15,7 @@ final class BookOpen {
     private static final int PW = 247, PH = 360, CH = 344;
     private static final float CY = 22 / 3f;   // Deckel sitzt etwas tiefer als die Seiten
 
-    private static final Identifier COVER = id("cover"), CLASP = id("clasp"),
+    private static final Identifier COVER = id("cover"),
             BLANK_L = id("blank_l"), BLANK_R = id("blank_r");
 
     private final GuiGraphicsExtractor g;
@@ -71,8 +71,6 @@ final class BookOpen {
         }
         double land = t - (OPEN + OPEN_LEN);
         if (land > 0) dy += 20.0 / 3 * Math.sin(land * 17) * Math.exp(-land * 7);
-        double jerk = t - .82;
-        if (jerk > 0) scale *= 1 + .05 * Math.sin(jerk * 24) * Math.exp(-jerk * 9);
         float cx = (float) (spine + 370 / 3.0 * (1 - soft((t - OPEN) / .6)));
         g.pose().pushMatrix();
         g.pose().translate(cx, (float) (180 + dy));
@@ -103,8 +101,6 @@ final class BookOpen {
         } else {
             bend(BLANK_L, 0, PH, angle, .28f);
         }
-        g.nextStratum();
-        clasp();
     }
 
     /** Liegt über dem echten Menü, bis die Seite umgeblättert ist. */
@@ -186,25 +182,5 @@ final class BookOpen {
                         (int) (strength * .28) << 24 | 0xFFE6A6);
             }
         }
-    }
-
-    private void clasp() {
-        double p = t - .82;
-        float x = spine + 216, y = 430 / 3f;
-        float turn = 0;
-        if (p < 0) {
-            if (t > .68) x += (float) (Math.sin(t * 95) * 5 / 3);
-        } else {
-            x += (float) (720 * p / 3);
-            y += (float) ((-520 * p + 2300 * p * p) / 3);
-            turn = (float) Math.toRadians(560 * p);
-        }
-        if (y > PH + 40) return;
-        g.pose().pushMatrix();
-        g.pose().translate(x + 26, y + 20);
-        g.pose().rotate(turn);
-        g.pose().translate(-26, -20);
-        Compat.blit(g, CLASP, 0, 0, 0f, 0f, 52, 40, 52, 40);
-        g.pose().popMatrix();
     }
 }
