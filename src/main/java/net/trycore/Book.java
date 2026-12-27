@@ -72,7 +72,8 @@ final class Book {
         boolean canAccept;
         // Allgemein
         String colour = "#2E86FF", shareStatus = "", version = "", newest = "";
-        boolean joinAnim, updateHint;
+        boolean joinAnim, updateHint, bookAnim;
+        double tabTime = -1;       // beim Öffnen: Sekunden seit dem Umblättern, sonst -1
         int bookSize = 100, backupDays;
         // Extras
         boolean nameAlarm, crosshair, outline;
@@ -169,6 +170,12 @@ final class Book {
         for (int k = 0; k < ORDER.length; k++) {
             int i = ORDER[k];
             int y = BY + 13 + k * 23, w = i == d.tab ? 34 : 24, x = BX + BW;
+            if (d.tabTime >= 0) {
+                double p = (d.tabTime - k * .035) / .32;
+                if (p <= 0) continue;
+                w = (int) Math.round(w * BookOpen.back(p, 2.6));
+                if (w < 6) continue;
+            }
             boolean hover = over(x, y, w, 21, "tab:" + i, names[i]);
             if (hover && i != d.tab) w = 28;
             fill(x, y + 2, w - 2, 21, 0x6E000000);
@@ -177,6 +184,7 @@ final class Book {
             fill(x + w - 2, y + 2, 1, 17, TAB_COLOURS[i]);
             fill(x + w - 1, y + 3, 1, 15, TAB_COLOURS[i]);
             fill(x, y + 1, w - 4, 1, 0x50FFFFFF);
+            if (w < 20) continue;
             if (TAB_ICONS[i].equals("calc")) calcIcon(x + w - 23, y);
             else if (TAB_ICONS[i].equals("cup")) cup(x + w - 21, y + 2);
             else item(TAB_ICONS[i], x + w - 22, y + 2);
@@ -502,7 +510,9 @@ final class Book {
         entry(RX, PY + 192, t("Ordner", "Folder"), "TryCore-Sicherung", SAND, CREAM);
         entry(RX, PY + 205, t("Tageskopien", "Daily copies"), String.valueOf(d.backupDays), SAND, CREAM);
         entry(RX, PY + 218, t("Neuinstallation", "Reinstall"), t("kommt zurück", "restored"), SAND, CREAM);
-        sticky(LC, PY + 234, t("Mach das Buch", "Make this book"), t("zu deinem!", "yours!"));
+        row(LX, 5, "writable_book", t("Buch-Animation", "Book animation"), t("Beim Öffnen", "When opening"),
+                "bookAnim", t("Klick überspringt sie.", "A click skips it."));
+        seal(LX, 5, d.bookAnim, "bookAnim");
         String[] row = {"brush", "map", "paper", "clock_00", "compass_00"};
         for (int k = 0; k < 10; k++) item(row[k % 5], LX + 4 + k * 18, PY + 284);
         stamp(RX + 110, PY + 244, t("GESICHERT", "SAVED"));

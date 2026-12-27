@@ -106,7 +106,11 @@ public class TryCore implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (menuKey.consumeClick()) {
-                if (currentScreen() == null) openScreen(new SettingsScreen());
+                if (currentScreen() == null) {
+                    SettingsScreen menu = new SettingsScreen();
+                    menu.animate = settings.bookAnim;
+                    openScreen(menu);
+                }
             }
             if (onTryCity()) Prices.refreshIfNeeded();
             while (open.consumeClick()) {
@@ -1651,6 +1655,7 @@ public class TryCore implements ClientModInitializer {
         boolean crossOutline = true;
         String crossPixels = "";
         boolean joinAnim = true;
+        boolean bookAnim = true;
         int msgTone = 0;
         boolean dropGuardOn = true;
         boolean effectTimer = true;
@@ -1783,6 +1788,8 @@ public class TryCore implements ClientModInitializer {
         private int orderPage, backupDays = -1;
         private long confirmUntil, copiedUntil;
         private final Map<String, ItemStack> stacks = new HashMap<>();
+        private boolean animate;          // nur beim Öffnen mit der Taste
+        private long openedAt;
 
         SettingsScreen() {
             super(Component.literal(t("TryCore Einstellungen", "TryCore Settings")));
@@ -1813,6 +1820,30 @@ public class TryCore implements ClientModInitializer {
             g.pose().translate(ox, oy);
             g.pose().scale(scale, scale);
             Book book = new Book(this, data, mx, my);
+            boolean down = Keys.leftMouse();
+            if (animate) {
+                if (openedAt == 0) openedAt = System.nanoTime();
+                double time = (System.nanoTime() - openedAt) / 1e9;
+                if (time >= BookOpen.END || down && !wasDown) {
+                    animate = false;
+                } else {
+                    BookOpen opening = new BookOpen(g, time);
+                    opening.pushPose();
+                    if (opening.opened()) {
+                        data.tabTime = opening.tabTime();
+                        book.draw();
+                        opening.pages();
+                    } else {
+                        opening.cover();
+                    }
+                    opening.popPose();
+                    g.pose().popMatrix();
+                    wasDown = down;       // der Klick zum Überspringen löst sonst nichts aus
+                    return;
+                }
+                // Gerade übersprungen oder fertig: ab jetzt ganz normal
+                wasDown = down;
+            }
             book.draw();
             g.pose().popMatrix();
 
@@ -1821,7 +1852,6 @@ public class TryCore implements ClientModInitializer {
                 tip = treasure(Book.TREASURES[Integer.parseInt(book.hit.substring(9))]);
             }
             if (tip != null) tooltip(tip, mouseX, mouseY);
-            boolean down = Keys.leftMouse();
             if (down && !wasDown && book.hit != null) click(book.hit);
             wasDown = down;
         }
@@ -1966,6 +1996,7 @@ public class TryCore implements ClientModInitializer {
             d.tone = (toneIndex() + 1) + "/" + TONES.length + " " + t(tone.de(), tone.en());
             d.clock = clockNow();
             d.joinAnim = settings.joinAnim;
+            d.bookAnim = settings.bookAnim;
             d.colour = String.format("#%06X", settings.accent & 0xFFFFFF);
             d.shareStatus = Extras.status;
             d.updateHint = settings.updateHint;
@@ -2302,6 +2333,7 @@ public class TryCore implements ClientModInitializer {
                 case "openMessages" -> later(() -> openScreen(new MessengerScreen()));
                 case "openColour" -> later(() -> openScreen(new MenuColorScreen()));
                 case "joinAnim" -> settings.joinAnim = !settings.joinAnim;
+                case "bookAnim" -> settings.bookAnim = !settings.bookAnim;
                 case "preview" -> later(() -> {
                     openScreen(null);
                     startIntro();
