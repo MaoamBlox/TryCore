@@ -40,6 +40,11 @@ final class Paint implements Book.Canvas {
     }
 
     @Override
+    public void image(String key, int[] argb, int pw, int ph, int x, int y, int w, int h) {
+        Pictures.draw(g, key, argb, pw, ph, x, y, w, h);
+    }
+
+    @Override
     public void texture(String path, int x, int y, int w, int h, int tint) {
         Identifier id = Identifier.withDefaultNamespace("textures/" + path + ".png");
         // Animierte Bilder aus Texturenpaketen stehen untereinander: nur das erste zeigen
