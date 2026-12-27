@@ -1,0 +1,1 @@
+{"providers": [{"type": "space", "advances": {"\ue702": -15, "\ue703": 3}}, {"type": "bitmap", "file": "trycore:font/logo_c.png", "height": 8, "ascent": 7, "chars": ["\ue700"]}, {"type": "bitmap", "file": "trycore:font/logo_w.png", "height": 8, "ascent": 7, "chars": ["\ue701"]}]}

@@ -20,8 +20,6 @@ final class Book {
         void background();
         /** Echtes Item nach ID oder angezeigtem Namen. */
         void item(String name, int x, int y);
-        /** Selbst gemaltes Bild (argb, pw x ph Pixel), gezeigt als w x h Buch-Pixel. Je key ein Speicherplatz. */
-        void image(String key, int[] argb, int pw, int ph, int x, int y, int w, int h);
         void push(float x, float y, float degrees, float scale);
         void pop();
     }
@@ -92,11 +90,6 @@ final class Book {
         int kinds, page, pages = 1, filled;
         List<Line> orders = new ArrayList<>();
         boolean sure;
-        // Kosmetik
-        int cosSub, cosPage, cosPet = -1, cosWing = -1, cosWingHue = -1, cosAura = -1, cosAuraPalette = -1;
-        boolean cosShoulder, cosLogo = true;
-        String cosName = "";
-        double time;
         // Willkommen zurück
         boolean welcome, hasReport;
         int awayMinutes = 5;
@@ -114,12 +107,12 @@ final class Book {
             CREAM = 0xFFFBEECB, SAND = 0xFFF0D9A0, GOOD = 0xFF8FF5B8, BAD = 0xFFFF8A7A, GOLD = 0xFFE6BD55,
             WINE = 0xFF4A1822, DARKGREEN = 0xFF2F7D4F, BROWN = 0xFF8A6420, TAG = 0xFFFFF6DC;
     private static final String[] TAB_ICONS = {"name_tag", "emerald", "diamond_sword", "writable_book", "comparator",
-            "nether_star", "filled_map", "bundle", "oak_door", "clock_00", "calc", "writable_book", "cup", "golden_helmet"};
+            "nether_star", "filled_map", "bundle", "oak_door", "clock_00", "calc", "writable_book", "cup"};
     private static final int[] TAB_COLOURS = {0xFF7D8F5A, 0xFF3F7D63, 0xFF9C2F2A, 0xFF4A6A8F, 0xFF7A6A55,
-            0xFF6E5187, 0xFFB08A3E, 0xFF8C5A36, 0xFF5D6B6B, 0xFF8A5E2C, 0xFF2F6E68, 0xFF5B63C4, 0xFF7A2E2E, 0xFFA8486C};
+            0xFF6E5187, 0xFFB08A3E, 0xFF8C5A36, 0xFF5D6B6B, 0xFF8A5E2C, 0xFF2F6E68, 0xFF5B63C4, 0xFF7A2E2E};
 
     /** Reihenfolge der Lesezeichen: Geld, Kampf, Chat, Werkzeuge, Sonstiges. Die Zahlen sind die Seiten-Nummern. */
-    private static final int[] ORDER = {0, 1, 7, 6, 2, 12, 13, 3, 8, 10, 9, 5, 4, 11};
+    private static final int[] ORDER = {0, 1, 7, 6, 2, 12, 3, 8, 10, 9, 5, 4, 11};
 
     private final Canvas c;
     private final Data d;
@@ -155,7 +148,6 @@ final class Book {
             case 10 -> calc();
             case 11 -> discord();
             case 12 -> fights();
-            case 13 -> cosmetics();
             default -> prices();
         }
         int page = 0;
@@ -173,8 +165,7 @@ final class Book {
     private void tabs() {
         String[] names = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General"),
                 "Extras", t("Statistik", "Statistics"), "Orders", t("Willkommen zurück", "Welcome back"),
-                t("Stoppuhr", "Stopwatch"), t("Rechner", "Calculator"), "Discord", t("Kampf-Bericht", "Fight report"),
-                t("Kosmetik", "Cosmetics")};
+                t("Stoppuhr", "Stopwatch"), t("Rechner", "Calculator"), "Discord", t("Kampf-Bericht", "Fight report")};
         for (int k = 0; k < ORDER.length; k++) {
             int i = ORDER[k];
             int y = BY + 13 + k * 23, w = i == d.tab ? 34 : 24, x = BX + BW;
@@ -999,189 +990,6 @@ final class Book {
             };
             if (colour != 0) fill(x + k, y + r, 1, 1, colour);
         }
-    }
-
-    // ---------- Kosmetik ----------
-
-    /** Die kleinen Bilder in den Feldern ändern sich nicht, darum werden sie nur einmal gerechnet. */
-    private static final java.util.Map<String, int[]> PICTURES = new java.util.LinkedHashMap<>(64, .75f, true) {
-        @Override
-        protected boolean removeEldestEntry(java.util.Map.Entry<String, int[]> eldest) {
-            return size() > 120;
-        }
-    };
-
-    private void cosmetics() {
-        banners(t("Kosmetik", "Cosmetics"), "golden_helmet", t("Vorschau", "Preview"), "nether_star");
-        String[] subs = {t("Haustiere", "Pets"), t("Flügel", "Wings"), t("Auren", "Auras")};
-        for (int k = 0; k < 3; k++) {
-            int x = LX + k * 68;
-            boolean on = d.cosSub == k;
-            boolean hover = over(x, PY + 47, 64, 18, "cos:tab:" + k, (String[]) null);
-            cut(x, PY + 47, 64, 18, GOLD, 3);
-            cut(x + 1, PY + 48, 62, 16, on ? 0xFF8C2A35 : hover ? 0xFFFFF3D0 : 0xFFEBD6AA, 2);
-            center(x + 32, PY + 52, subs[k], on ? CREAM : BROWN);
-        }
-        if (!Cosmetics.ready()) {
-            center(LC, PY + 150, t("Kosmetik fehlt", "Cosmetics missing"), RED);
-            return;
-        }
-        int count = d.cosSub == 0 ? Cosmetics.petCount() : d.cosSub == 1 ? Cosmetics.wingCount()
-                : Cosmetics.auraCount();
-        int chosen = d.cosSub == 0 ? d.cosPet : d.cosSub == 1 ? d.cosWing : d.cosAura;
-        int pages = Math.max(1, (count + 8) / 9), page = Math.max(0, Math.min(d.cosPage, pages - 1));
-        for (int n = 0; n < 9 && page * 9 + n < count; n++) {
-            slot(page * 9 + n, LX + n % 3 * 68, PY + 70 + n / 3 * 69, chosen == page * 9 + n);
-        }
-        int y = PY + 278;
-        arrow(LX + 8, y, "<", "cos:page:-", t("Zurück (mit Umschalt: 5 Seiten)", "Back (with shift: 5 pages)"));
-        arrow(LX + 176, y, ">", "cos:page:+", t("Weiter (mit Umschalt: 5 Seiten)", "Next (with shift: 5 pages)"));
-        center(LC, y + 5, t("Seite " + (page + 1) + " von " + pages, "Page " + (page + 1) + " of " + pages), SOFT);
-        cosmeticsPreview();
-    }
-
-    private void arrow(int x, int y, String label, String id, String help) {
-        boolean hover = over(x, y, 20, 17, id, help);
-        cut(x, y, 20, 17, GOLD, 3);
-        cut(x + 1, y + 1, 18, 15, hover ? 0xFFFFF3D0 : 0xFFEBD6AA, 2);
-        center(x + 10, y + 5, label, INK);
-    }
-
-    private void slot(int index, int x, int y, boolean on) {
-        String name = d.cosSub == 0 ? Cosmetics.petKind(index) : d.cosSub == 1 ? Cosmetics.wingShape(index)
-                : Cosmetics.auraLabel(index);
-        String full = d.cosSub == 0 ? name + (Cosmetics.petAccessory(index).isEmpty() ? ""
-                : " - " + Cosmetics.petAccessory(index)) : d.cosSub == 1 ? Cosmetics.wingLabel(index)
-                : name + " - " + Cosmetics.auraPalette(index);
-        boolean hover = over(x, y, 64, 65, "cos:pick:" + index, full,
-                on ? t("Klick: ablegen", "Click: take off") : t("Klick: anziehen", "Click: put on"));
-        cut(x, y, 64, 65, on ? 0xFF2F9D55 : GOLD, 4);
-        cut(x + (on ? 2 : 1), y + (on ? 2 : 1), on ? 60 : 62, on ? 61 : 63,
-                on ? 0xFF5C222E : hover ? 0xFF85505A : 0xFF703E42, 3);
-        String key = "slot:" + d.cosSub + ":" + index;
-        int[] pixels = PICTURES.get(key);
-        if (pixels == null) {
-            pixels = slotPicture(d.cosSub, index);
-            PICTURES.put(key, pixels);
-        }
-        c.image("slot" + (index % 9), pixels, 174, 141, x + 3, y + 3, 58, 47);
-        fill(x + 3, y + 52, 58, 10, 0xFFFAEED0);
-        if (c.width(name) <= 58) {
-            center(x + 32, y + 53, name, INK);
-        } else {
-            // Lange Namen etwas kleiner, damit nichts abgeschnitten wird
-            float scale = Math.max(.6f, 58f / c.width(name));
-            c.push(x + 32 - c.width(name) * scale / 2, y + 53 + (8 - 8 * scale) / 2, 0, scale);
-            c.text(name, 0, 0, INK);
-            c.pop();
-        }
-        if (on) diamond(x + 56, y + 8, 5, 0xFF2F9D55);
-    }
-
-    private static int[] slotPicture(int sub, int index) {
-        Cosmetics.Picture picture;
-        if (sub == 0) {
-            picture = new Cosmetics.Picture(32, 16);
-            Cosmetics.pet(index, false, 1, false, picture);
-        } else if (sub == 1) {
-            picture = new Cosmetics.Picture(180, 6);
-            Cosmetics.wings(index, -1, .25, picture);
-        } else {
-            picture = new Cosmetics.Picture(20, 14);
-            Cosmetics.figure(picture);
-            Cosmetics.aura(index, -1, .5, Math.cos(Math.toRadians(20)), Math.sin(Math.toRadians(20)), true, picture);
-        }
-        return render(picture, 174, 141, 99, null);
-    }
-
-    private static int[] render(Cosmetics.Picture picture, int w, int h, double most, double[] fixed) {
-        int[] out = new int[w * h];
-        picture.draw(w, h, most, fixed, (x, y, length, rgb) ->
-                java.util.Arrays.fill(out, y * w + x, y * w + x + length, 0xFF000000 | rgb));
-        return out;
-    }
-
-    private void cosmeticsPreview() {
-        int fx = RX, fy = PY + 58;
-        cut(fx, fy, CW, 172, GOLD, 4);
-        cut(fx + 2, fy + 2, CW - 4, 168, 0xFF4C1828, 3);
-        String head = t("So siehst du aus", "This is you");
-        int hw = c.width(head) + 14;
-        cut(RC - hw / 2, fy - 6, hw, 13, 0xFFE6BD55, 3);
-        center(RC, fy - 3, head, INK);
-
-        // Flügel sieht man von hinten, alles andere von vorn
-        double yaw = d.cosSub == 1 ? 171 : 24;
-        Cosmetics.Picture picture = new Cosmetics.Picture(yaw, 12);
-        Cosmetics.figure(picture);
-        if (d.cosWing >= 0) Cosmetics.wings(d.cosWing, d.cosWingHue, d.time, picture);
-        if (d.cosAura >= 0) {
-            Cosmetics.aura(d.cosAura, d.cosAuraPalette, d.time, Math.cos(Math.toRadians(yaw)),
-                    Math.sin(Math.toRadians(yaw)), true, picture);
-        }
-        if (d.cosPet >= 0) {
-            if (d.cosShoulder) {
-                Cosmetics.pet(d.cosPet, true, d.time, false, Cosmetics.moved(picture, .62, 6.2, 24, 0));
-            } else {
-                Cosmetics.pet(d.cosPet, false, d.time, true,
-                        Cosmetics.moved(picture, .95, d.cosSub == 1 ? -18 : 16, 0, d.cosSub == 1 ? -4 : 6));
-            }
-        }
-        int w = (CW - 8) * 3, h = 164 * 3;
-        // Feste Maße (Maßstab, Mitte), damit beim Bewegen nichts wackelt
-        c.image("preview", render(picture, w, h, 0, new double[]{d.cosWing >= 0 ? 10.2 : 11.6, 0, 17.5}), w, h,
-                fx + 4, fy + 4, CW - 8, 164);
-        if (d.cosPet >= 0 && !d.cosName.isEmpty()) {
-            int nw = c.width(d.cosName) + 6;
-            fill(RC - nw / 2, fy + 12, nw, 12, 0x80000000);
-            center(RC, fy + 14, d.cosName, 0xFFFFD25A);
-        }
-
-        int y = PY + 236;
-        if (d.cosSub == 0) {
-            if (d.cosPet >= 0) {
-                text("Name", RX + 16, y + 4, INK);
-                boolean hover = over(RX + 56, y, 126, 16, "cos:name", t("Klick: Name ändern", "Click to rename"));
-                fill(RX + 56, y, 126, 16, GOLD);
-                fill(RX + 57, y + 1, 124, 14, hover ? 0xFF3A2430 : 0xFF1A1014);
-                text(clip(d.cosName, 116), RX + 62, y + 4, CREAM);
-                mode(RX + 24, y + 21, t("Läuft nach", "Follows"), !d.cosShoulder, "cos:follow");
-                mode(RX + 100, y + 21, t("Auf Schulter", "Shoulder"), d.cosShoulder, "cos:shoulder");
-            } else {
-                center(RC, y + 10, t("Links ein Haustier anklicken", "Pick a pet on the left"), SOFT);
-            }
-        } else {
-            boolean wings = d.cosSub == 1;
-            int colours = wings ? Cosmetics.HUES.length : Cosmetics.PALETTES.length;
-            int picked = wings ? d.cosWingHue : d.cosAuraPalette;
-            center(RC, y, t("Farbe", "Colour"), INK);
-            int step = 19, left = RC - (colours + 1) * step / 2;
-            for (int k = -1; k < colours; k++) {
-                int x = left + (k + 1) * step;
-                over(x, y + 12, 17, 17, "cos:col:" + k, k < 0 ? t("Original", "Original")
-                        : wings ? Cosmetics.HUES[k] : Cosmetics.PALETTES[k]);
-                cut(x, y + 12, 17, 17, k == picked ? 0xFF2F9D55 : BROWN, 3);
-                int colour = k < 0 ? 0xFFF3E2B4 : 0xFF000000 | (wings ? Cosmetics.hueColor(k)
-                        : Cosmetics.PALETTE_COLORS[k][0]);
-                cut(x + 2, y + 14, 13, 13, colour, 2);
-                if (k < 0) center(x + 9, y + 17, "O", INK);
-            }
-        }
-        int ly = PY + 280;
-        mode(RC - 70, ly, t("Logo am Namen: ", "Logo by name: ") + (d.cosLogo ? t("An", "On") : t("Aus", "Off")),
-                d.cosLogo, "cos:logo", 140);
-        center(RC, PY + 298, t("Andere sehen es noch nicht", "Others can't see it yet"), SOFT);
-    }
-
-    private void mode(int x, int y, String label, boolean on, String id) {
-        mode(x, y, label, on, id, 74);
-    }
-
-    private void mode(int x, int y, String label, boolean on, String id, int w) {
-        boolean hover = over(x, y, w, 15, id, (String[]) null);
-        cut(x, y, w, 15, on ? 0xFF2F9D55 : GOLD, 3);
-        cut(x + 1, y + 1, w - 2, 13, on ? 0xFF2F9D55 : hover ? 0xFFFFF3D0 : 0xFFEBD6AA, 2);
-        center(x + w / 2, y + 4, label, on ? CREAM : INK);
     }
 
     // ---------- Bausteine ----------

@@ -9,6 +9,7 @@ import java.util.regex.Matcher;
 import java.util.Optional;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -170,7 +171,6 @@ public class TryCore implements ClientModInitializer {
         ItemTooltipCallback.EVENT.register((stack, context, type, lines) -> hovered = stack);
 
         ClientTickEvents.END_CLIENT_TICK.register(TryCore::alarmTick);
-        CosmeticsRender.register();
         ClientTickEvents.END_CLIENT_TICK.register(TryCore::introTick);
         Compat.hud(Identifier.fromNamespaceAndPath("trycore", "hud"),
                 graphics -> {
@@ -526,6 +526,23 @@ public class TryCore implements ClientModInitializer {
     public static boolean highTotems(int entityId) {
         LocalPlayer player = Minecraft.getInstance().player;
         return settings != null && settings.highTotems && player != null && player.getId() != entityId;
+    }
+
+    /**
+     * Für das Mixin: setzt das TryCore-Zeichen links vor den eigenen Namen über dem Kopf. Der Name wird nicht
+     * selbst gezeichnet, darum erscheint er nie doppelt. Die Farbe ist die aus den Einstellungen.
+     */
+    public static Component nameWithLogo(int entityId, Component name) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (settings == null || player == null || player.getId() != entityId || name == null) return name;
+        Style logo = Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("trycore", "logo")));
+        // Etwas aufgehellt, damit man die Farbe auch vor dunklem Hintergrund gut sieht
+        int tint = Extras.mix(0xFF000000 | settings.accent, 0xFFFFFFFF, .18f) & 0xFFFFFF;
+        // farbige Lage, zurück, weiße Lage darüber, kleiner Abstand
+        return Component.empty()
+                .append(Component.literal("\uE700\uE702").setStyle(logo.withColor(tint)))
+                .append(Component.literal("\uE701\uE703").setStyle(logo.withColor(0xFFFFFF)))
+                .append(name);
     }
 
     public static final int KEEP = -1, HIDE = -2;
@@ -1604,21 +1621,6 @@ public class TryCore implements ClientModInitializer {
         boolean quickReply = true;
         boolean msgSound = true;
         int accent = 0x2E86FF;
-        int cosPet = -1;
-        boolean cosShoulder = false;
-        Map<String, String> cosPetNames = new HashMap<>();
-        int cosWing = -1;
-        int cosWingHue = -1;
-        int cosAura = -1;
-        int cosAuraPalette = -1;
-        boolean cosLogo = true;
-
-        /** Der selbst vergebene Name, sonst ein Vorschlag. */
-        String cosPetName(int pet) {
-            if (pet < 0 || pet >= Cosmetics.petCount()) return "";
-            String own = cosPetNames == null ? null : cosPetNames.get(String.valueOf(pet));
-            return own == null || own.isBlank() ? Cosmetics.petDefaultName(pet) : own;
-        }
         boolean sold24 = true;
         boolean toolWarn = true;
         boolean welcome = true;
@@ -1779,7 +1781,6 @@ public class TryCore implements ClientModInitializer {
         private boolean wasDown = true;   // der Klick, der das Menü geöffnet hat, zählt nicht
         private GuiGraphicsExtractor g;
         private int orderPage, backupDays = -1;
-        private static int cosSub, cosPage;
         private long confirmUntil, copiedUntil;
         private final Map<String, ItemStack> stacks = new HashMap<>();
 
@@ -2007,19 +2008,6 @@ public class TryCore implements ClientModInitializer {
                         d.report = Away.reportLines();
                     }
                 }
-                case 13 -> {
-                    d.cosSub = cosSub;
-                    d.cosPage = cosPage;
-                    d.cosPet = settings.cosPet;
-                    d.cosShoulder = settings.cosShoulder;
-                    d.cosName = settings.cosPetName(settings.cosPet);
-                    d.cosWing = settings.cosWing;
-                    d.cosWingHue = settings.cosWingHue;
-                    d.cosAura = settings.cosAura;
-                    d.cosAuraPalette = settings.cosAuraPalette;
-                    d.cosLogo = settings.cosLogo;
-                    d.time = System.nanoTime() / 1e9 % 3600;
-                }
                 default -> { }
             }
             return d;
@@ -2174,55 +2162,7 @@ public class TryCore implements ClientModInitializer {
             }
         }
 
-        @Override
-        public void image(String key, int[] argb, int pw, int ph, int x, int y, int w, int h) {
-            Pictures.draw(g, key, argb, pw, ph, x, y, w, h);
-        }
-
         // ---------- Klicks ----------
-
-        private void cosmetic(String id) {
-            if (id.startsWith("tab:")) {
-                cosSub = Integer.parseInt(id.substring(4));
-                int chosen = cosSub == 0 ? settings.cosPet : cosSub == 1 ? settings.cosWing : settings.cosAura;
-                cosPage = Math.max(0, chosen) / 9;
-                return;
-            }
-            if (id.startsWith("page:")) {
-                int count = cosSub == 0 ? Cosmetics.petCount() : cosSub == 1 ? Cosmetics.wingCount()
-                        : Cosmetics.auraCount();
-                int pages = Math.max(1, (count + 8) / 9), step = Keys.shift() ? 5 : 1;
-                cosPage = Math.floorMod(cosPage + (id.endsWith("+") ? step : -step), pages);
-                return;
-            }
-            if (id.startsWith("pick:")) {
-                int index = Integer.parseInt(id.substring(5));
-                if (cosSub == 0) {
-                    settings.cosPet = settings.cosPet == index ? -1 : index;
-                } else if (cosSub == 1) {
-                    settings.cosWing = settings.cosWing == index ? -1 : index;
-                    settings.cosWingHue = -1;
-                } else {
-                    settings.cosAura = settings.cosAura == index ? -1 : index;
-                    settings.cosAuraPalette = -1;
-                }
-            } else if (id.startsWith("col:")) {
-                int colour = Integer.parseInt(id.substring(4));
-                if (cosSub == 1) settings.cosWingHue = colour;
-                else settings.cosAuraPalette = colour;
-            } else if (id.equals("follow")) {
-                settings.cosShoulder = false;
-            } else if (id.equals("shoulder")) {
-                settings.cosShoulder = true;
-            } else if (id.equals("logo")) {
-                settings.cosLogo = !settings.cosLogo;
-            } else if (id.equals("name")) {
-                int pet = settings.cosPet;
-                later(() -> openScreen(new PetNameScreen(pet)));
-                return;
-            }
-            settings.save();
-        }
 
         private void click(String id) {
             if (id.startsWith("tab:")) {
@@ -2242,10 +2182,6 @@ public class TryCore implements ClientModInitializer {
             }
             if (id.startsWith("calc:")) {
                 Calc.press(id.substring(5));
-                return;
-            }
-            if (id.startsWith("cos:")) {
-                cosmetic(id.substring(4));
                 return;
             }
             LocalPlayer player = Minecraft.getInstance().player;
@@ -3347,38 +3283,6 @@ public class TryCore implements ClientModInitializer {
     }
 
     /** Liste: Wunschpreis pro Item eintragen. */
-    private static final class PetNameScreen extends Screen {
-        private final int pet;
-
-        PetNameScreen(int pet) {
-            super(Component.literal(t("Haustier benennen", "Name your pet")));
-            this.pet = pet;
-        }
-
-        @Override
-        protected void init() {
-            int w = 200, x = (width - w) / 2;
-            EditBox box = new EditBox(font, x, height / 2 - 16, w, 20, Component.literal("Name"));
-            box.setMaxLength(20);
-            box.setValue(settings.cosPetName(pet));
-            box.setResponder(text -> settings.cosPetNames.put(String.valueOf(pet), text.replace("§", "")));
-            addRenderableWidget(box);
-            setInitialFocus(box);
-            addRenderableWidget(Button.builder(Component.literal(t("Fertig", "Done")),
-                    b -> openScreen(new SettingsScreen())).bounds(x + 50, height / 2 + 14, 100, 20).build());
-        }
-
-        @Override
-        public void removed() {
-            settings.save();
-        }
-
-        @Override
-        public boolean isPauseScreen() {
-            return false;
-        }
-    }
-
     private static final class AlarmScreen extends Screen {
         private int page;
 
@@ -3638,7 +3542,7 @@ public class TryCore implements ClientModInitializer {
             String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
             HttpRequest request = HttpRequest.newBuilder(
                             URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.44.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.45.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {
@@ -3699,7 +3603,7 @@ public class TryCore implements ClientModInitializer {
             loading = true;
             lastTry = now;
             HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.44.0 (Minecraft-Mod)")
+                    .header("User-Agent", "TryCore/0.45.0 (Minecraft-Mod)")
                     .timeout(Duration.ofSeconds(20)).build();
             HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                     .thenAccept(response -> {

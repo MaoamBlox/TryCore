@@ -40,11 +40,6 @@ final class Keys {
     static final int NUMPAD_ENTER = code("KEY_NUMPADENTER");
     static final int BACKSPACE = code("KEY_BACKSPACE");
     static final int DELETE = code("KEY_DELETE");
-    private static final int LSHIFT = code("KEY_LSHIFT"), RSHIFT = code("KEY_RSHIFT");
-
-    static boolean shift() {
-        return keyDown(LSHIFT) || keyDown(RSHIFT);
-    }
 
     private static Method method(String owner, String name, Class<?>... types) {
         try {
