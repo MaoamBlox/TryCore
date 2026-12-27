@@ -178,12 +178,11 @@ final class CosmeticsRender {
 
     private static void vertex(VertexConsumer buffer, PoseStack.Pose matrix, float x, float y, float z, int rgb,
                                float u, float v, int light, float nx, float ny, float nz) {
-        buffer.addVertex(matrix, x, y, z)
-                .setColor(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, 255)
-                .setUv(u, v)
-                .setOverlay(OverlayTexture.NO_OVERLAY)
-                .setLight(light)
-                .setNormal(matrix, nx, ny, nz);
+        // Alles in einem Aufruf, so wie Minecraft seine Figuren zeichnet. Das passt in jeder Version.
+        Vector3f at = matrix.pose().transformPosition(x, y, z, new Vector3f());
+        Vector3f normal = matrix.transformNormal(nx, ny, nz, new Vector3f());
+        buffer.addVertex(at.x, at.y, at.z, 0xFF000000 | rgb, u, v, OverlayTexture.NO_OVERLAY, light,
+                normal.x, normal.y, normal.z);
     }
 
     /** Ein Namensschild, das sich zur Kamera dreht. Mit logo steht links davon das TryCore-Zeichen. */

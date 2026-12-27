@@ -22,7 +22,20 @@ final class Pictures {
 
     private static final Map<String, Slot> SLOTS = new HashMap<>();
 
+    private static boolean broken;
+
     static void draw(GuiGraphicsExtractor g, String key, int[] argb, int pw, int ph, int x, int y, int w, int h) {
+        if (broken) return;
+        try {
+            paint(g, key, argb, pw, ph, x, y, w, h);
+        } catch (RuntimeException | LinkageError e) {
+            // Lieber ohne Bildchen als ein Absturz im Menü
+            broken = true;
+            System.err.println("[TryCore] Vorschau-Bilder gehen nicht: " + e);
+        }
+    }
+
+    private static void paint(GuiGraphicsExtractor g, String key, int[] argb, int pw, int ph, int x, int y, int w, int h) {
         Slot slot = SLOTS.computeIfAbsent(key, k -> new Slot());
         int hash = Arrays.hashCode(argb);
         if (slot.texture == null || slot.width != pw || slot.height != ph) {
