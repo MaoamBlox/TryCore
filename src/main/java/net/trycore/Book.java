@@ -111,6 +111,9 @@ final class Book {
     private static final int[] TAB_COLOURS = {0xFF7D8F5A, 0xFF3F7D63, 0xFF9C2F2A, 0xFF4A6A8F, 0xFF7A6A55,
             0xFF6E5187, 0xFFB08A3E, 0xFF8C5A36, 0xFF5D6B6B, 0xFF8A5E2C, 0xFF2F6E68, 0xFF5B63C4, 0xFF7A2E2E};
 
+    /** Reihenfolge der Lesezeichen: Geld, Kampf, Chat, Werkzeuge, Sonstiges. Die Zahlen sind die Seiten-Nummern. */
+    private static final int[] ORDER = {0, 1, 7, 6, 2, 12, 3, 8, 10, 9, 5, 4, 11};
+
     private final Canvas c;
     private final Data d;
     private final int mx, my;
@@ -147,8 +150,10 @@ final class Book {
             case 12 -> fights();
             default -> prices();
         }
-        center(LC, PY + PH - 13, String.valueOf(d.tab * 2 + 1), SOFT);
-        center(RC, PY + PH - 13, String.valueOf(d.tab * 2 + 2), SOFT);
+        int page = 0;
+        while (page < ORDER.length - 1 && ORDER[page] != d.tab) page++;
+        center(LC, PY + PH - 13, String.valueOf(page * 2 + 1), SOFT);
+        center(RC, PY + PH - 13, String.valueOf(page * 2 + 2), SOFT);
         c.texture("item/feather", PX + PW - 31, PY + 5, 32, 32, 0x6E000000);
         c.texture("item/feather", PX + PW - 34, PY + 1, 32, 32, -1);
         // Lesezeichen zum Schließen, oben links über dem Buch
@@ -161,8 +166,9 @@ final class Book {
         String[] names = {t("Preise", "Prices"), t("Handel", "Trading"), "PvP", "Chat", t("Allgemein", "General"),
                 "Extras", t("Statistik", "Statistics"), "Orders", t("Willkommen zurück", "Welcome back"),
                 t("Stoppuhr", "Stopwatch"), t("Rechner", "Calculator"), "Discord", t("Kampf-Bericht", "Fight report")};
-        for (int i = 0; i < names.length; i++) {
-            int y = BY + 13 + i * 23, w = i == d.tab ? 34 : 24, x = BX + BW;
+        for (int k = 0; k < ORDER.length; k++) {
+            int i = ORDER[k];
+            int y = BY + 13 + k * 23, w = i == d.tab ? 34 : 24, x = BX + BW;
             boolean hover = over(x, y, w, 21, "tab:" + i, names[i]);
             if (hover && i != d.tab) w = 28;
             fill(x, y + 2, w - 2, 21, 0x6E000000);
