@@ -74,6 +74,7 @@ final class Book {
         String colour = "#2E86FF", shareStatus = "", version = "", newest = "";
         boolean joinAnim, updateHint, bookAnim;
         double tabTime = -1;       // beim Öffnen: Sekunden seit dem Umblättern, sonst -1
+        double closeTime = -1;     // beim Schließen: Sekunden seit dem Schließen, sonst -1
         int bookSize = 100, backupDays;
         // Extras
         boolean nameAlarm, crosshair, outline;
@@ -157,6 +158,7 @@ final class Book {
         center(RC, PY + PH - 13, String.valueOf(page * 2 + 2), SOFT);
         c.texture("item/feather", PX + PW - 31, PY + 5, 32, 32, 0x6E000000);
         c.texture("item/feather", PX + PW - 34, PY + 1, 32, 32, -1);
+        if (d.closeTime >= 0) return;
         // Lesezeichen zum Schließen, oben links über dem Buch
         boolean close = over(BX + 6, BY - 8, 14, 12, "close", t("Buch schließen", "Close the book"));
         cut(BX + 6, BY - 8, 14, 12, close ? 0xFFC4564A : RED, 2);
@@ -174,6 +176,12 @@ final class Book {
                 double p = (d.tabTime - k * .035) / .32;
                 if (p <= 0) continue;
                 w = (int) Math.round(w * BookOpen.back(p, 2.6));
+                if (w < 6) continue;
+            }
+            if (d.closeTime >= 0) {
+                // von unten nach oben zurück ins Buch
+                double p = Math.max(0, Math.min(1, (d.closeTime - (ORDER.length - 1 - k) * .012) / .16));
+                w = (int) Math.round(w * (1 - p * p));
                 if (w < 6) continue;
             }
             boolean hover = over(x, y, w, 21, "tab:" + i, names[i]);
@@ -510,7 +518,7 @@ final class Book {
         entry(RX, PY + 192, t("Ordner", "Folder"), "TryCore-Sicherung", SAND, CREAM);
         entry(RX, PY + 205, t("Tageskopien", "Daily copies"), String.valueOf(d.backupDays), SAND, CREAM);
         entry(RX, PY + 218, t("Neuinstallation", "Reinstall"), t("kommt zurück", "restored"), SAND, CREAM);
-        row(LX, 5, "writable_book", t("Buch-Animation", "Book animation"), t("Beim Öffnen", "When opening"),
+        row(LX, 5, "writable_book", t("Buch-Animation", "Book animation"), t("Auf und zu", "Open and close"),
                 "bookAnim", t("Klick überspringt sie.", "A click skips it."));
         seal(LX, 5, d.bookAnim, "bookAnim");
         String[] row = {"brush", "map", "paper", "clock_00", "compass_00"};

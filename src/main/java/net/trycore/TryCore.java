@@ -185,6 +185,7 @@ public class TryCore implements ClientModInitializer {
                     drawIntro(graphics);
                     // Beim Verschieben zeichnet das Menü den Chat selbst
                     if (!(currentScreen() instanceof ChatMoveScreen)) drawPrivateChat(graphics, false);
+                    SettingsScreen.drawClosing(graphics);
                 });
 
         // Drop-Schutz und Totem-Sperre: Tasten abfangen, bevor Minecraft sie verarbeitet
@@ -1790,6 +1791,12 @@ public class TryCore implements ClientModInitializer {
         private final Map<String, ItemStack> stacks = new HashMap<>();
         private boolean animate;          // nur beim Öffnen mit der Taste
         private long openedAt;
+        private float scale, ox, oy;
+
+        // Das Buch, das gerade zuklappt
+        private static SettingsScreen closing;
+        private static long closedAt;
+        private static boolean closeDown;
 
         SettingsScreen() {
             super(Component.literal(t("TryCore Einstellungen", "TryCore Settings")));
@@ -1800,17 +1807,64 @@ public class TryCore implements ClientModInitializer {
             return false;
         }
 
-        void drawMenu(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-            g = graphics;
+        /** Lage und Größe vom Buch auf dem Bildschirm. */
+        private void place() {
             // Ein Buch-Pixel wird möglichst gleich viele Bildschirmpixel groß, damit nichts verzieht
             double gui = Minecraft.getInstance().getWindow().getGuiScale();
             double fit = Math.min(width * gui / 546, height * gui / 356);
             if (Math.abs(Math.round(fit) - fit) < 0.04) fit = Math.round(fit);
             double pixels = fit * settings.bookSize / 100.0;
             if (Math.abs(Math.round(pixels) - pixels) < 0.15 && Math.round(pixels) <= fit) pixels = Math.round(pixels);
-            float scale = (float) (pixels / gui);
-            float ox = (float) (Math.round((width / 2.0 - 352 * scale) * gui) / gui);
-            float oy = (float) (Math.round((height / 2.0 - 181 * scale) * gui) / gui);
+            scale = (float) (pixels / gui);
+            ox = (float) (Math.round((width / 2.0 - 352 * scale) * gui) / gui);
+            oy = (float) (Math.round((height / 2.0 - 181 * scale) * gui) / gui);
+        }
+
+        @Override
+        public void onClose() {
+            // Beim Aufklappen geschlossen: einfach weg, sonst klappt das Buch zu
+            if (settings.bookAnim && !animate && Minecraft.getInstance().level != null) {
+                closing = this;
+                closedAt = System.nanoTime();
+                closeDown = true;
+            }
+            super.onClose();
+        }
+
+        /** Das zuklappende Buch über dem Spiel. Ein Klick lässt es sofort verschwinden. */
+        static void drawClosing(GuiGraphicsExtractor graphics) {
+            if (closing == null) return;
+            double time = (System.nanoTime() - closedAt) / 1e9;
+            boolean down = Keys.leftMouse();
+            if (time >= BookClose.END || down && !closeDown || currentScreen() != null) {
+                closing = null;
+                return;
+            }
+            closeDown = down;
+            closing.drawClosing(graphics, time);
+        }
+
+        private void drawClosing(GuiGraphicsExtractor graphics, double time) {
+            g = graphics;
+            place();
+            Book.Data data = data();
+            data.closeTime = time;
+            g.nextStratum();
+            int dark = (int) (0x70 * Math.max(0, 1 - time / .6));
+            if (dark > 0) g.fill(0, 0, width, height, dark << 24);
+            g.pose().pushMatrix();
+            g.pose().translate(ox, oy);
+            g.pose().scale(scale, scale);
+            BookClose book = new BookClose(g, time);
+            book.pushPose((height - oy) / scale);
+            book.draw(() -> new Book(this, data, -9999, -9999).draw());
+            book.popPose();
+            g.pose().popMatrix();
+        }
+
+        void drawMenu(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+            g = graphics;
+            place();
             int mx = (int) Math.floor((mouseX - ox) / scale), my = (int) Math.floor((mouseY - oy) / scale);
 
             Book.Data data = data();
