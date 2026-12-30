@@ -39,7 +39,8 @@ final class Book {
         // Preise
         boolean priceWindow, sold24, history;
         int priceSize = 100;
-        String chartItem = "", chartName = "", chartPrice = "";
+        String chartItem = "", chartName = "", chartPrice = "", keyState = "";
+        boolean hasKey, keyBad;
         double[] chart = new double[0];
         // Handel
         boolean inventoryValue, alarms, tracker, payConfirm;
@@ -230,7 +231,8 @@ final class Book {
         textRight(d.chartPrice, RX + CW - 8, PY + 142, GOOD);
         for (int k = 0; k < 4; k++) fill(RX + 10, PY + 164 + k * 17, CW - 19, 1, 0xFF6E2C38);
         if (d.chart.length < 2) {
-            center(RX + CW / 2, PY + 190, t("Noch keine Daten", "No data yet"), SAND);
+            center(RX + CW / 2, PY + 190, d.hasKey ? t("Noch keine Daten", "No data yet")
+                    : t("Erst den Schlüssel eintragen", "Add your API key first"), SAND);
         } else {
             double min = d.chart[0], max = d.chart[0];
             for (double v : d.chart) {
@@ -251,14 +253,38 @@ final class Book {
                 fill(px - 1, py - 1, 4, 4, GOLD);
             }
         }
-        sticky(LC, PY + 170, t("Erst gucken,", "Look first,"), t("dann verkaufen!", "then sell!"));
-        stamp(LX + 100, PY + 236, "TRYCITY");
-        for (int k = 0; k < TREASURES.length; k++) {
-            over(LX + 6 + k * 30, PY + 270, 24, 24, "treasure:" + k, (String[]) null);
-            cut(LX + 6 + k * 30, PY + 270, 24, 24, 0xFFD9C494, 4);
-            item(TREASURES[k], LX + 10 + k * 30, PY + 274);
+        // Der eigene Schlüssel für die Preise. Er selbst wird nie angezeigt.
+        row(LX, 3, "trial_key", t("API-Schlüssel", "API key"), d.keyState, "keySite",
+                t("Den gibt es auf trycity.net:", "Get it on trycity.net:"), "Profil > Apps > Zugang.",
+                t("Klick: Webseite öffnen", "Click: open the website"));
+        x = button(LX + CW, rowY(3) + 5, d.hasKey ? d.sure ? t("Sicher?", "Sure?") : t("Löschen", "Remove")
+                : t("Einfügen", "Paste"), d.hasKey ? "keyRemove" : "keyPaste", d.hasKey
+                ? t("Schlüssel aus der Mod löschen", "Delete the key from the mod")
+                : t("Fügt den kopierten Schlüssel ein", "Pastes the copied key"));
+        fill(LX + 20, rowY(3) + 1, 5, 5, 0xFF3A2414);
+        fill(LX + 21, rowY(3) + 2, 3, 3, !d.hasKey ? 0xFFB8A070 : d.keyBad ? 0xFFE0463C : 0xFF43C96B);
+        if (d.hasKey && !d.keyBad) {
+            sticky(LC, PY + 192, t("Erst gucken,", "Look first,"), t("dann verkaufen!", "then sell!"));
+            stamp(LX + 100, PY + 240, "TRYCITY");
+            for (int k = 0; k < TREASURES.length; k++) {
+                over(LX + 6 + k * 30, PY + 270, 24, 24, "treasure:" + k, (String[]) null);
+                cut(LX + 6 + k * 30, PY + 270, 24, 24, 0xFFD9C494, 4);
+                item(TREASURES[k], LX + 10 + k * 30, PY + 274);
+            }
+            text(t("meine Schätze", "my treasures"), LX + 40, PY + 297, SOFT);
+        } else {
+            panel(LX, PY + 202, 66, t("So bekommst du ihn", "How to get it"), false);
+            String[] steps = {t("Auf trycity.net anmelden", "Log in on trycity.net"), "Profil > Apps > Zugang",
+                    t("Schlüssel erzeugen + kopieren", "Create and copy the key"),
+                    t("Oben auf Einfügen klicken", "Click Paste above")};
+            for (int k = 0; k < steps.length; k++) {
+                text((k + 1) + ".", LX + 10, PY + 213 + k * 13, RED);
+                text(clip(steps[k], CW - 32), LX + 22, PY + 213 + k * 13, INK);
+            }
+            button(LX + CW, PY + 274, t("Webseite öffnen", "Open website"), "keySite",
+                    t("Öffnet dein Profil auf trycity.net", "Opens your profile on trycity.net"));
+            text(t("Zeig ihn keinem!", "Keep it secret!"), LX + 4, PY + 278, RED);
         }
-        text(t("meine Schätze", "my treasures"), LX + 40, PY + 297, SOFT);
         slip(RX + 20, PY + 252, t("Kurve hoch = gut!", "Line up = good!"), "emerald", 0xFFD9EFD2, 2.5f);
         flower("dandelion", "gold_nugget");
     }
@@ -1146,7 +1172,7 @@ final class Book {
         item(icon, x + 4, y + 4);
         text(clip(name, CW - 48), x + 32, y + 3, hover ? RED : INK);
         text(clip(sub, CW - 32 - subLimit(id)), x + 32, y + 15, SOFT);
-        if (i < (d.tab == 2 && x == LX ? 4 : d.tab == 2 || d.tab == 1 ? 3 : 2)) dots(x + 32, y + 29, CW - 32);
+        if (i < (d.tab == 2 && x == LX ? 4 : d.tab == 0 && x == LX ? 3 : d.tab == 2 || d.tab == 1 ? 3 : 2)) dots(x + 32, y + 29, CW - 32);
     }
 
     /** Platz, den die Knöpfe rechts neben der Beschreibung brauchen. */
@@ -1158,6 +1184,7 @@ final class Book {
             case "watchTimer", "watchSize", "calcSize", "watchTone" -> 40;
             case "share" -> 88;
             case "movePrice" -> 118;
+            case "keySite" -> 62;
             case "openColour" -> 66;
             case "openMessages", "openSearch", "openNotes", "openCommands", "openIgnore", "openReport",
                     "tracker" -> 62;

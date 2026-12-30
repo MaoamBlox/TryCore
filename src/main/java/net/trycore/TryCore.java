@@ -1780,7 +1780,7 @@ public class TryCore implements ClientModInitializer {
         private boolean wasDown = true;   // der Klick, der das Menü geöffnet hat, zählt nicht
         private GuiGraphicsExtractor g;
         private int orderPage, backupDays = -1;
-        private long confirmUntil, copiedUntil;
+        private long confirmUntil, copiedUntil, noKeyUntil;
         private final Map<String, ItemStack> stacks = new HashMap<>();
         private boolean animate;          // nur beim Öffnen mit der Taste
         private long openedAt;
@@ -2016,6 +2016,18 @@ public class TryCore implements ClientModInitializer {
             d.days = statDays;
             d.player = player == null ? "Spieler" : player.getName().getString();
             d.priceWindow = settings.enabled;
+            d.hasKey = Prices.hasKey();
+            d.keyBad = Prices.state() == Prices.State.WRONG || Prices.state() == Prices.State.LOCKED;
+            d.keyState = System.currentTimeMillis() < noKeyUntil ? t("Nichts kopiert!", "Nothing copied!")
+                    : switch (Prices.state()) {
+                        case MISSING -> t("Fehlt noch", "Missing");
+                        case CHECKING -> t("Eingetragen", "Saved");
+                        case READY -> t("Verbunden", "Connected");
+                        case WRONG -> t("Schlüssel falsch", "Wrong key");
+                        case LOCKED -> t("Nicht freigegeben", "Not approved");
+                        case LIMIT -> t("Limit erreicht", "Limit reached");
+                        case OFFLINE -> t("Keine Antwort", "No answer");
+                    };
             d.sold24 = settings.sold24;
             d.history = settings.history;
             d.priceSize = settings.size;
@@ -2297,6 +2309,21 @@ public class TryCore implements ClientModInitializer {
                 case "calcSize:-" -> settings.calcSize = Math.max(60, settings.calcSize - 10);
                 case "moveCalc" -> later(() -> openScreen(new Calc.CalcScreen()));
                 case "close" -> later(this::onClose);
+                case "keySite" -> Compat.open(URI.create("https://www.trycity.net/profil"));
+                case "keyPaste" -> {
+                    // Der Schlüssel kommt aus der Zwischenablage und ist so nie auf dem Bildschirm zu sehen
+                    if (!Prices.setKey(Minecraft.getInstance().keyboardHandler.getClipboard())) {
+                        noKeyUntil = System.currentTimeMillis() + 3000;
+                    }
+                }
+                case "keyRemove" -> {
+                    if (System.currentTimeMillis() < confirmUntil) {
+                        Prices.removeKey();
+                        confirmUntil = 0;
+                    } else {
+                        confirmUntil = System.currentTimeMillis() + 3000;
+                    }
+                }
                 case "priceWindow" -> settings.enabled = !settings.enabled;
                 case "sold24" -> settings.sold24 = !settings.sold24;
                 case "history" -> settings.history = !settings.history;
