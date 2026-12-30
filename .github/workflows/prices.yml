@@ -13,17 +13,30 @@ concurrency: prices
 jobs:
   prices:
     runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      TRYCITY_KEY: ${{ secrets.TRYCITY_KEY }}
     steps:
       - uses: actions/checkout@v4
-      - name: Preise holen
-        env:
-          TRYCITY_KEY: ${{ secrets.TRYCITY_KEY }}
+      - name: Vorbereiten
         run: |
-          git fetch -q --depth=1 origin prices && git show FETCH_HEAD:prices.json > old.json || rm -f old.json
-          python3 tools/prices.py old.json
-      - name: Speichern
-        run: |
-          mkdir out && cp prices.json out/ && cd out
+          (git fetch -q --depth=1 origin prices && git show FETCH_HEAD:prices.json > prices.json) || rm -f prices.json
+          cat > /tmp/save.sh <<'S'
+          set -e
+          rm -rf /tmp/out && mkdir /tmp/out && cp prices.json /tmp/out/ && cd /tmp/out
           git init -q -b prices && git add prices.json
           git -c user.name=TryCore -c user.email=trycore@users.noreply.github.com commit -qm "Preise"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" prices
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY.git" prices
+          S
+      - name: Preise holen
+        run: python3 tools/prices.py preise
+      - name: Preise speichern
+        env: { TOKEN: '${{ github.token }}' }
+        run: bash /tmp/save.sh
+      - name: Verlauf holen
+        id: verlauf
+        continue-on-error: true
+        run: python3 tools/prices.py verlauf
+      - name: Verlauf speichern
+        env: { TOKEN: '${{ github.token }}' }
+        run: bash /tmp/save.sh
