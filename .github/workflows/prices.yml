@@ -1,0 +1,29 @@
+name: prices
+# Holt jede Stunde die Item-Preise und legt sie in den Zweig "prices". Der Schlüssel bleibt geheim bei GitHub.
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/prices.py', '.github/workflows/prices.yml']
+permissions:
+  contents: write
+concurrency: prices
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preise holen
+        env:
+          TRYCITY_KEY: ${{ secrets.TRYCITY_KEY }}
+        run: |
+          git fetch -q --depth=1 origin prices && git show FETCH_HEAD:prices.json > old.json || rm -f old.json
+          python3 tools/prices.py old.json
+      - name: Speichern
+        run: |
+          mkdir out && cp prices.json out/ && cd out
+          git init -q -b prices && git add prices.json
+          git -c user.name=TryCore -c user.email=trycore@users.noreply.github.com commit -qm "Preise"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" prices
