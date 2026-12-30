@@ -94,6 +94,10 @@ final class Compat {
         net.minecraft.client.Minecraft.getInstance().keyboardHandler.setClipboard(link.toString());
     }
 
+    static void beforeExtract(Screen screen, Runnable action) {
+        ScreenEvents.beforeExtract(screen).register((s, graphics, mouseX, mouseY, tick) -> action.run());
+    }
+
     static void afterExtract(Screen screen, Drawer drawer) {
         ScreenEvents.afterExtract(screen)
                 .register((s, graphics, mouseX, mouseY, tick) -> drawer.draw(s, graphics, mouseX, mouseY));
