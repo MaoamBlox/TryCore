@@ -11,7 +11,6 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Item;
 import net.minecraft.client.gui.screens.Screen;
@@ -19,16 +18,11 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.component.DataComponents;
 import com.google.gson.Gson;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.google.gson.reflect.TypeToken;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -36,9 +30,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.world.item.ItemStack;
-import java.text.NumberFormat;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -59,12 +51,10 @@ import net.minecraft.world.phys.Vec3;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Items;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
@@ -171,10 +161,6 @@ public class TryCore implements ClientModInitializer {
                 overlay || !settings.chatTimes ? message
                         : Component.literal("§8[" + clockNow() + "] §r").append(message));
 
-        // Merkt sich nur das Item unter der Maus, gezeichnet wird das Fenster unten
-        ItemTooltipCallback.EVENT.register((stack, context, type, lines) -> hovered = stack);
-
-        ClientTickEvents.END_CLIENT_TICK.register(TryCore::alarmTick);
         ClientTickEvents.END_CLIENT_TICK.register(TryCore::introTick);
         Compat.hud(Identifier.fromNamespaceAndPath("trycore", "hud"),
                 graphics -> {
@@ -208,7 +194,6 @@ public class TryCore implements ClientModInitializer {
                 ScreenMouseEvents.allowMouseClick(screen).register((s, event) ->
                         !(event.button() == Keys.LEFT && clickPrivate(event.x(), event.y())));
             }
-            Compat.beforeExtract(screen, () -> hovered = null);
             Compat.afterExtract(screen, (s, graphics, mouseX, mouseY) -> {
                 // Vorschau im Pop-Menü
                 if (s instanceof PopScreen popScreen) {
@@ -248,27 +233,6 @@ public class TryCore implements ClientModInitializer {
                     menu.drawMenu(graphics, mouseX, mouseY);
                     return;
                 }
-                if (s instanceof MoveScreen move) {
-                    Prices.Price sample = Prices.get("minecraft:diamond");
-                    if (sample == null) sample = new Prices.Price(40, 40);
-                    drawPanel(graphics, s.width, s.height, mouseX, t("Vorschau: zieh mich", "Preview: drag me"),
-                            "minecraft:diamond", sample, Prices.history("minecraft:diamond"));
-                    drag(move, mouseX, mouseY);
-                    return;
-                }
-                if (s instanceof AbstractContainerScreen<?> values) drawValues(graphics, values);
-                if (!settings.enabled || settings.pvpMode) return;
-                if (hovered == null || hovered.isEmpty() || !onTryCity()) return;
-                // Nur Inventar und Kisten, keine Duell- oder Server-Menüs
-                if (!(s instanceof AbstractContainerScreen<?> container)) return;
-                if (isMenuButton(hovered, container.getMenu().slots.size(), s.height, mouseY)) return;
-                String menu = s.getTitle().getString().toLowerCase(Locale.ROOT);
-                if (menu.contains("duell") || menu.contains("duel")) return;
-                String id = BuiltInRegistries.ITEM.getKey(hovered.getItem()).toString();
-                Prices.Price price = Prices.get(id);
-                if (price == null) return;
-                drawPanel(graphics, s.width, s.height, mouseX, hovered.getHoverName().getString(),
-                        id, price, Prices.history(id));
             });
         });
     }
@@ -1368,240 +1332,24 @@ public class TryCore implements ClientModInitializer {
         pending = action;
     }
 
-    private static ItemStack hovered;
     private static KeyMapping menuKey;
-
-    // Zuletzt gezeichnete Fläche des Fensters (für das Verschieben)
-    private static float panelX, panelY, panelW, panelH;
-    private static boolean dragging, mouseWasDown;
-    private static float dragX, dragY;
 
     private static final int WHITE = 0xFFEEEEEE, GRAY = 0xFF9A9AA5, GOLD = 0xFFFFC233,
             GREEN = 0xFF55F555, RED = 0xFFFF6E64, AQUA = 0xFF45D8FF;
     private static int PURPLE = 0xFF9B5CF0;
 
-    /** Eigenes Fenster, immer links. */
-    private static void drawPanel(GuiGraphicsExtractor g, int screenW, int screenH, int mouseX, String name,
-                                  String id, Prices.Price price, List<Prices.Point> points) {
-        points = Sales.day(id, points);
-        Font font = Minecraft.getInstance().font;
-        int w = 200, h = (settings.history ? 200 : 162) + (settings.sold24 ? 12 : 0);
-        // Platz links neben dem Inventar (176 breit), damit nichts verdeckt wird
-        float base = Math.min(1f, Math.max(0.5f, ((screenW - 176) / 2f - 8f) / w));
-        float scale = Math.min((screenH - 8f) / h, base * settings.size / 100f);
-        // Gespeicherte Position (Anteil am Bildschirm), sonst links
-        float x = settings.posX < 0 ? 4 : (float) (settings.posX * screenW);
-        float y = settings.posY < 0 ? (screenH - h * scale) / 2 : (float) (settings.posY * screenH);
-        x = Math.max(0, Math.min(x, screenW - w * scale));
-        y = Math.max(0, Math.min(y, screenH - h * scale));
-        panelX = x;
-        panelY = y;
-        panelW = w * scale;
-        panelH = h * scale;
-
-        g.nextStratum();
-        g.pose().pushMatrix();
-        g.pose().translate(x, y);
-        g.pose().scale(scale, scale);
-
-        // Rahmen mit lila Ecken
-        g.fill(0, 0, w, h, 0xFF0B0B0F);
-        g.fill(1, 1, w - 1, h - 1, 0xFF4A4A55);
-        g.fill(3, 3, w - 3, h - 3, 0xFF141419);
-        for (int cx : new int[]{0, w - 12}) {
-            for (int cy : new int[]{0, h - 12}) {
-                g.fill(cx, cy == 0 ? 0 : h - 3, cx + 12, cy == 0 ? 3 : h, PURPLE);
-                g.fill(cx == 0 ? 0 : w - 3, cy, cx == 0 ? 3 : w, cy + 12, PURPLE);
-            }
-        }
-
-        // Titel
-        float title = Math.min(1.3f, (w - 20f) / Math.max(1, font.width(name)));
-        g.pose().pushMatrix();
-        g.pose().translate(10, 8);
-        g.pose().scale(title, title);
-        g.text(font, name, 0, 0, WHITE);
-        g.pose().popMatrix();
-        g.fill(8, 22, w - 8, 23, PURPLE);
-
-        g.text(font, "◆ TryCore ◆", 10, 27, AQUA);
-        g.text(font, "Sell:", 10, 39, WHITE);
-        // Wert für den ganzen Stack
-        int count = hovered == null ? 1 : hovered.getCount();
-        g.text(font, stackValue(price.now(), count), 40, 39, GOLD);
-        drawChange(g, font, price.previous(), price.now(), 138, 27);
-        // Verkaufte Menge, darunter alles 12 Pixel tiefer
-        g.pose().pushMatrix();
-        if (settings.sold24) {
-            g.text(font, t("Verkauft 24 h:", "Sold 24 h:"), 10, 50, WHITE);
-            g.text(font, Sales.text(id), 92, 50, GOLD);
-            g.pose().translate(0, 12);
-            h -= 12;
-        }
-        divider(g, w, 50);
-
-        // Überschrift mit Balken-Symbol
-        g.fill(10, 59, 12, 63, PURPLE);
-        g.fill(13, 56, 15, 63, PURPLE);
-        g.fill(16, 54, 18, 63, PURPLE);
-        g.text(font, t("Preisverlauf 24 h", "Price history 24 h"), 22, 55, WHITE);
-        drawChart(g, 8, 66, w - 16, 58, points);
-
-        if (!points.isEmpty()) {
-            double min = points.stream().mapToDouble(Prices.Point::price).min().orElse(0);
-            double max = points.stream().mapToDouble(Prices.Point::price).max().orElse(0);
-            g.text(font, t("▲ Hoch $", "▲ High $") + compact(max), 10, 128, GREEN);
-            String low = t("▼ Tief $", "▼ Low $") + compact(min);
-            g.text(font, low, w - 10 - font.width(low), 128, RED);
-        }
-        divider(g, w, 140);
-
-        DateTimeFormatter when = DateTimeFormatter.ofPattern("dd.MM. HH'h'")
-                .withZone(ZoneId.of("Europe/Berlin"));
-        int row = 145;
-        for (int i = points.size() - 1; settings.history && i >= Math.max(1, points.size() - 3); i--) {
-            Prices.Point point = points.get(i);
-            g.text(font, when.format(Instant.ofEpochMilli(point.time())), 10, row, GRAY);
-            // Preis und Prozent rechtsbündig in eigenen Spalten
-            String value = "$" + compact(point.price());
-            g.text(font, value, 132 - font.width(value), row, WHITE);
-            drawChange(g, font, points.get(i - 1).price(), point.price(), 138, row);
-            row += 11;
-        }
-        divider(g, w, h - 20);
-        g.text(font, "TC", 10, h - 14, AQUA);
-        g.pose().pushMatrix();
-        g.pose().translate(28, h - 13);
-        g.pose().scale(Math.min(0.8f, 162f / font.width(id)), 0.8f);
-        g.text(font, id, 0, 0, GRAY);
-        g.pose().popMatrix();
-        g.pose().popMatrix(); // Ende der Verschiebung
-
-        g.pose().popMatrix();
-    }
-
-    /** Große Zahlen kürzen, damit nichts überlappt: 143,62k, 1,25M. */
-    private static String compact(double value) {
-        if (value >= 1_000_000) return money(value / 1_000_000) + "M";
-        if (value >= 10_000) return money(value / 1_000) + "k";
-        return money(value);
-    }
-
-    /** Ab 2 Items: Gesamtwert und Einzelpreis, z. B. $4,8M (2x $2,4M). */
-    private static String stackValue(double single, int count) {
-        if (count <= 1) return "$" + compact(single);
-        return "$" + compact(single * count) + " (" + count + "x $" + compact(single) + ")";
-    }
-
-    private static void divider(GuiGraphicsExtractor g, int w, int y) {
-        g.fill(3, y, w - 3, y + 2, 0xFF4A4A55);
-    }
-
-    private static void drawChange(GuiGraphicsExtractor g, Font font, double before, double after, int x, int y) {
-        double percent = before > 0 ? (after / before - 1) * 100 : 0;
-        boolean same = Math.abs(percent) < 0.05;
-        String value = same ? "● 0%" : String.format(locale(), "%s %+.1f%%",
-                percent > 0 ? "▲" : "▼", percent);
-        g.text(font, value, x, y, same ? GRAY : percent > 0 ? GREEN : RED);
-    }
-
-    /** Liniendiagramm: grün = gestiegen, rot = gefallen. */
-    private static void drawChart(GuiGraphicsExtractor g, int x, int y, int w, int h,
-                                  List<Prices.Point> points) {
-        g.fill(x, y, x + w, y + h, PURPLE);
-        g.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF101016);
-        for (int gy = y + 12; gy < y + h - 4; gy += 14) {
-            for (int gx = x + 3; gx < x + w - 3; gx += 4) g.fill(gx, gy, gx + 2, gy + 1, 0xFF33333D);
-        }
-        int n = points.size();
-        if (n < 2) return;
-        double min = points.stream().mapToDouble(Prices.Point::price).min().orElse(0);
-        double max = points.stream().mapToDouble(Prices.Point::price).max().orElse(0);
-        int[] px = new int[n], py = new int[n];
-        for (int i = 0; i < n; i++) {
-            px[i] = x + 7 + i * (w - 14) / (n - 1);
-            double part = max > min ? (points.get(i).price() - min) / (max - min) : 0.5;
-            py[i] = y + h - 10 - (int) Math.round(part * (h - 18));
-        }
-        // Erst die Flächen, dann die Linien, dann die Punkte
-        for (int i = 1; i < n; i++) {
-            int area = points.get(i).price() >= points.get(i - 1).price() ? 0x5533CC44 : 0x55CC3344;
-            for (int cx = px[i - 1]; cx < px[i]; cx++) {
-                int top = py[i - 1] + (py[i] - py[i - 1]) * (cx - px[i - 1]) / (px[i] - px[i - 1]);
-                g.fill(cx, top, cx + 1, y + h - 3, area);
-            }
-        }
-        for (int i = 1; i < n; i++) {
-            int dx = px[i] - px[i - 1], dy = py[i] - py[i - 1];
-            g.pose().pushMatrix();
-            g.pose().translate(px[i - 1], py[i - 1]);
-            g.pose().rotate((float) Math.atan2(dy, dx));
-            g.fill(0, -1, (int) Math.ceil(Math.hypot(dx, dy)), 1,
-                    points.get(i).price() >= points.get(i - 1).price() ? GREEN : RED);
-            g.pose().popMatrix();
-        }
-        for (int i = 0; i < n; i++) {
-            int color = i == 0 ? GRAY : points.get(i).price() >= points.get(i - 1).price() ? GREEN : RED;
-            g.fill(px[i] - 2, py[i] - 3, px[i] + 2, py[i] + 3, WHITE);
-            g.fill(px[i] - 3, py[i] - 2, px[i] + 3, py[i] + 2, WHITE);
-            g.fill(px[i] - 2, py[i] - 2, px[i] + 2, py[i] + 2, color);
-        }
-    }
-
-    /** Fenster im Menü mit gedrückter linker Maustaste verschieben. */
-    private static void drag(Screen menu, int mouseX, int mouseY) {
-        boolean down = Keys.leftMouse();
-        if (down && !mouseWasDown && mouseX >= panelX && mouseX < panelX + panelW
-                && mouseY >= panelY && mouseY < panelY + panelH) {
-            dragging = true;
-            dragX = mouseX - panelX;
-            dragY = mouseY - panelY;
-        }
-        if (dragging && down) {
-            settings.posX = Math.max(0, mouseX - dragX) / menu.width;
-            settings.posY = Math.max(0, mouseY - dragY) / menu.height;
-        } else if (dragging) {
-            dragging = false;
-            settings.save();
-        }
-        mouseWasDown = down;
-    }
-
-    /** Knöpfe in der untersten Kistenreihe (Sortierung, Art, ...) bekommen kein Fenster. */
-    private static boolean isMenuButton(ItemStack stack, int slots, int screenHeight, int mouseY) {
-        int chestSlots = slots - 36;
-        if (chestSlots <= 0 || chestSlots % 9 != 0) return false;
-        int rows = chestSlots / 9;
-        int top = (screenHeight - (114 + rows * 18)) / 2;
-        int rowY = top + 17 + (rows - 1) * 18;
-        if (mouseY < rowY || mouseY >= rowY + 18) return false;
-
-        // Nur umbenannte Items oder solche mit eigenem Aussehen sind Knöpfe
-        Object model = stack.get(DataComponents.ITEM_MODEL);
-        String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-        boolean renamed = !stack.getHoverName().getString()
-                .equals(new ItemStack(stack.getItem()).getHoverName().getString());
-        return renamed || (model != null && !model.toString().equals(id));
-    }
-
     static Settings settings;
 
     /** Einstellungen in config/trycore-settings.json. */
     static final class Settings {
-        boolean enabled = true;
         boolean pvpMode = false;
         boolean sdlKeys = false;
-        boolean history = true;
-        int size = 100;
-        double posX = -1;
-        double posY = -1;
         int bookSize = 100;
         int dayGoal = 10_000;
         String todayDate = "";
         int todayKills = 0;
         long todaySeconds = 0;
-        boolean inventoryValue = true;
-        boolean alarmsOn = true;
+        /** Eingetragene Wunschpreise. Zur Zeit ohne Anzeige, bleiben aber gespeichert. */
         Map<String, Alarm> alarms = new HashMap<>();
         boolean fightReport = true;
         List<Book.Fight> fights = new ArrayList<>();
@@ -1626,7 +1374,6 @@ public class TryCore implements ClientModInitializer {
         boolean quickReply = true;
         boolean msgSound = true;
         int accent = 0x2E86FF;
-        boolean sold24 = true;
         boolean toolWarn = true;
         boolean welcome = true;
         int awayMinutes = 5;
@@ -1778,7 +1525,7 @@ public class TryCore implements ClientModInitializer {
     }
 
     /** Das Menü auf der Taste <. */
-    private static int settingsTab = 0;
+    private static int settingsTab = 1;
     private static final String DISCORD = "https://discord.gg/rZuEqJNBxz";
 
     /** Das Menü als Buch. Das Layout steht in Book, hier kommen Zeichnen, Werte und Klicks dazu. */
@@ -1902,9 +1649,6 @@ public class TryCore implements ClientModInitializer {
             g.pose().popMatrix();
 
             String[] tip = book.tip;
-            if (book.hit != null && book.hit.startsWith("treasure:")) {
-                tip = treasure(Book.TREASURES[Integer.parseInt(book.hit.substring(9))]);
-            }
             if (tip != null) tooltip(tip, mouseX, mouseY);
             if (down && !wasDown && book.hit != null) click(book.hit);
             wasDown = down;
@@ -1984,13 +1728,6 @@ public class TryCore implements ClientModInitializer {
             return new ItemStack(Items.PAPER);
         }
 
-        private String[] treasure(String name) {
-            ItemStack stack = stacks.computeIfAbsent("minecraft:" + name, SettingsScreen::find);
-            var price = Prices.get("minecraft:" + name);
-            return new String[]{stack.getHoverName().getString(),
-                    price == null ? t("Kein Preis", "No price") : "Sell: $" + compact(price.now())};
-        }
-
         private void tooltip(String[] tip, int mouseX, int mouseY) {
             int w = 0;
             for (String line : tip) w = Math.max(w, font.width(line));
@@ -2022,12 +1759,6 @@ public class TryCore implements ClientModInitializer {
             d.tab = settingsTab;
             d.days = statDays;
             d.player = player == null ? "Spieler" : player.getName().getString();
-            d.priceWindow = settings.enabled;
-            d.sold24 = settings.sold24;
-            d.history = settings.history;
-            d.priceSize = settings.size;
-            d.inventoryValue = settings.inventoryValue;
-            d.alarms = settings.alarmsOn;
             d.tracker = settings.salesTracker;
             d.payConfirm = settings.payConfirm;
             d.payLimit = limit(settings.payLimit);
@@ -2079,7 +1810,6 @@ public class TryCore implements ClientModInitializer {
             Tone alarm = TONES[Math.floorMod(settings.watchTone, TONES.length)];
             d.watchTone = t(alarm.de(), alarm.en());
             switch (settingsTab) {
-                case 0 -> chart(d, player);
                 case 1 -> trade(d);
                 case 3 -> privateChat(d);
                 case 4 -> d.backupDays = backupDays();
@@ -2123,21 +1853,6 @@ public class TryCore implements ClientModInitializer {
             }
         }
 
-        /** Verlauf vom Item in der Hand, sonst vom Diamanten. */
-        private void chart(Book.Data d, LocalPlayer player) {
-            String id = "minecraft:diamond";
-            if (player != null && !player.getMainHandItem().isEmpty()
-                    && Prices.get(itemId(player.getMainHandItem())) != null) {
-                id = itemId(player.getMainHandItem());
-            }
-            d.chartItem = id;
-            d.chartName = stacks.computeIfAbsent(id, SettingsScreen::find).getHoverName().getString();
-            var price = Prices.get(id);
-            d.chartPrice = price == null ? "" : "$" + compact(price.now());
-            Sales.text(id);   // lädt den Verlauf von der Webseite
-            d.chart = Sales.all(id, Prices.history(id)).stream().mapToDouble(Prices.Point::price).toArray();
-        }
-
         private void trade(Book.Data d) {
             Extras.newDay();
             var sorted = new ArrayList<>(settings.salesList.entrySet());
@@ -2147,8 +1862,6 @@ public class TryCore implements ClientModInitializer {
                         + entry.getKey(), dollars(entry.getValue()[1])));
             }
             d.soldSum = dollars(settings.salesMoney);
-            settings.alarms.forEach((id, alarm) -> d.targets.add(new Book.Line(id,
-                    alarm.name + t(" ab", " from"), "$" + compact(alarm.target))));
             double earned = Extras.total(1, Extras.EARNED);
             d.goalPart = earned / settings.dayGoal;
             d.goalText = dollars(earned) + " / " + dollars(settings.dayGoal);
@@ -2305,20 +2018,6 @@ public class TryCore implements ClientModInitializer {
                 case "calcSize:-" -> settings.calcSize = Math.max(60, settings.calcSize - 10);
                 case "moveCalc" -> later(() -> openScreen(new Calc.CalcScreen()));
                 case "close" -> later(this::onClose);
-                case "priceWindow" -> settings.enabled = !settings.enabled;
-                case "sold24" -> settings.sold24 = !settings.sold24;
-                case "history" -> settings.history = !settings.history;
-                case "size:0" -> settings.size = 100;
-                case "size:+" -> settings.size = Math.min(150, settings.size + 10);
-                case "size:-" -> settings.size = Math.max(50, settings.size - 10);
-                case "priceLeft" -> {
-                    settings.posX = -1;
-                    settings.posY = -1;
-                }
-                case "movePrice" -> later(() -> openScreen(new MoveScreen()));
-                case "inventoryValue" -> settings.inventoryValue = !settings.inventoryValue;
-                case "alarms" -> settings.alarmsOn = !settings.alarmsOn;
-                case "openAlarms" -> later(() -> openScreen(new AlarmScreen()));
                 case "tracker" -> settings.salesTracker = !settings.salesTracker;
                 case "moveTracker" -> later(() -> openScreen(new Extras.SalesMoveScreen()));
                 case "resetSales" -> {
@@ -2925,49 +2624,7 @@ public class TryCore implements ClientModInitializer {
         }
     }
 
-    // ---------- Inventarwert, Totem-Zähler, Rüstungs-Warnung, Preisalarm ----------
-
-    /** Sell-Wert oben im Inventar bzw. in Kisten. */
-    private static void drawValues(GuiGraphicsExtractor g, AbstractContainerScreen<?> screen) {
-        Minecraft client = Minecraft.getInstance();
-        if (!settings.inventoryValue || settings.pvpMode || !onTryCity() || client.player == null) return;
-        String title = screen.getTitle().getString().toLowerCase(Locale.ROOT);
-        if (title.contains("duell") || title.contains("duel")) return;
-        double own = 0;
-        for (int i = 0; i < client.player.getInventory().getContainerSize(); i++) {
-            own += value(client.player.getInventory().getItem(i));
-        }
-        String text = t("Inventar: $", "Inventory: $") + compact(own);
-        // Nur echte Kisten, Shulker und Enderkisten, keine Server-Menüs wie AH oder Order
-        boolean storage = screen.getMenu() instanceof net.minecraft.world.inventory.ShulkerBoxMenu
-                || title.startsWith("ender") || title.startsWith("shulker")
-                || screen.getTitle().getContents() instanceof TranslatableContents words
-                && words.getKey().startsWith("container.") && !words.getKey().equals("container.crafting");
-        if (storage) {
-            double chest = 0;
-            for (Slot slot : screen.getMenu().slots) {
-                if (slot.container != client.player.getInventory()) chest += value(slot.getItem());
-            }
-            if (chest > 0) text = t("Kiste: $", "Chest: $") + compact(chest) + "  |  " + text;
-        }
-        int width = client.font.width(text) + 10;
-        int x = (screen.width - width) / 2;
-        g.nextStratum();
-        PopScreen.box(g, x, 3, width, 15, 0xE6121016, Extras.accent());
-        g.text(client.font, text, x + 5, 7, GOLD);
-    }
-
-    private static double value(ItemStack stack) {
-        if (stack.isEmpty()) return 0;
-        Prices.Price price = Prices.get(itemId(stack));
-        double sum = price == null ? 0 : price.now() * stack.getCount();
-        // Shulker (auch in Kisten oder im Inventar): den Inhalt mitzählen
-        var inside = stack.get(net.minecraft.core.component.DataComponents.CONTAINER);
-        if (inside != null) {
-            sum += inside.nonEmptyItemCopyStream().mapToDouble(TryCore::value).sum() * stack.getCount();
-        }
-        return sum;
-    }
+    // ---------- Totem-Zähler, Rüstungs-Warnung ----------
 
     // ---------- Begrüßung beim Joinen ----------
 
@@ -3342,131 +2999,9 @@ public class TryCore implements ClientModInitializer {
         }
     }
 
-    private static int alarmTicks;
-    private static final java.util.Set<String> announced = new java.util.HashSet<>();
-
-    /** Alle 5 Sekunden prüfen, ob ein Wunschpreis erreicht ist. */
-    private static void alarmTick(Minecraft client) {
-        if (++alarmTicks < 100) return;
-        alarmTicks = 0;
-        if (!settings.alarmsOn || client.player == null || !onTryCity()) return;
-        settings.alarms.forEach((id, alarm) -> {
-            Prices.Price price = Prices.get(id);
-            if (price == null) return;
-            if (price.now() < alarm.target) {
-                announced.remove(id);
-            } else if (announced.add(id)) {
-                client.player.sendSystemMessage(Component.literal("§d[TryCore] §f" + alarm.name
-                        + t(" kostet jetzt §a$", " is now §a$") + money(price.now())
-                        + t(" §7(dein Ziel: $", " §7(your target: $") + money(alarm.target) + ")"));
-            }
-        });
-    }
-
     private static final class Alarm {
         String name = "";
         double target;
-    }
-
-    /** Liste: Wunschpreis pro Item eintragen. */
-    private static final class AlarmScreen extends Screen {
-        private int page;
-
-        AlarmScreen() {
-            super(Component.literal(t("TryCore Preisalarme", "TryCore Price Alerts")));
-        }
-
-        @Override
-        protected void init() {
-            Map<String, String> items = new TreeMap<>();
-            if (minecraft.player != null) {
-                for (int i = 0; i < minecraft.player.getInventory().getContainerSize(); i++) {
-                    ItemStack stack = minecraft.player.getInventory().getItem(i);
-                    if (stack.isEmpty()) continue;
-                    items.put(itemId(stack), new ItemStack(stack.getItem()).getHoverName().getString());
-                }
-            }
-            settings.alarms.forEach((id, alarm) -> items.put(id, alarm.name));
-
-            List<String> ids = new ArrayList<>(items.keySet());
-            int perPage = Math.max(1, (height - 70) / 22);
-            int pages = Math.max(1, (ids.size() + perPage - 1) / perPage);
-            page = Math.max(0, Math.min(page, pages - 1));
-            int x = width / 2 - 150;
-            int y = 24;
-            for (int i = page * perPage; i < Math.min(ids.size(), (page + 1) * perPage); i++) {
-                String id = ids.get(i);
-                String name = items.get(id);
-                Prices.Price price = Prices.get(id);
-                String label = name + (price == null ? "" : " (Sell $" + compact(price.now()) + ")");
-                // Klick auf den Namen löscht den Alarm
-                addRenderableWidget(Button.builder(Component.literal(label), b -> {
-                    settings.alarms.remove(id);
-                    settings.save();
-                    rebuildWidgets();
-                }).bounds(x, y, 210, 20).build());
-                EditBox box = new EditBox(font, x + 214, y, 86, 20, Component.literal(t("Ziel", "Target")));
-                box.setMaxLength(10);
-                Alarm existing = settings.alarms.get(id);
-                if (existing != null) {
-                    box.setValue(java.math.BigDecimal.valueOf(existing.target).stripTrailingZeros().toPlainString());
-                }
-                box.setResponder(text -> {
-                    String number = text.trim().replace(',', '.');
-                    if (number.matches("\\d+(\\.\\d+)?")) {
-                        Alarm alarm = new Alarm();
-                        alarm.name = name;
-                        alarm.target = Double.parseDouble(number);
-                        settings.alarms.put(id, alarm);
-                    } else if (number.isEmpty()) {
-                        settings.alarms.remove(id);
-                    }
-                    announced.remove(id);
-                });
-                addRenderableWidget(box);
-                y += 22;
-            }
-            int bottom = height - 30;
-            addRenderableWidget(Button.builder(Component.literal(t("< Seite", "< Page")), b -> {
-                page--;
-                rebuildWidgets();
-            }).bounds(x, bottom, 60, 20).build());
-            addRenderableWidget(Button.builder(
-                    Component.literal(t("Zurück (Ziel rechts eintragen)", "Back (enter target on the right)")),
-                    b -> openScreen(new SettingsScreen())).bounds(x + 64, bottom, 172, 20).build());
-            addRenderableWidget(Button.builder(Component.literal(t("Seite >", "Page >")), b -> {
-                page++;
-                rebuildWidgets();
-            }).bounds(x + 240, bottom, 60, 20).build());
-        }
-
-        @Override
-        public void removed() {
-            settings.save();
-        }
-
-        @Override
-        public boolean isPauseScreen() {
-            return false;
-        }
-    }
-
-    /** Nur das Preisfenster zum Verschieben. */
-    private static final class MoveScreen extends Screen {
-        MoveScreen() {
-            super(Component.literal(t("Fenster verschieben", "Move window")));
-        }
-
-        @Override
-        protected void init() {
-            addRenderableWidget(Button.builder(Component.literal(t("Fertig", "Done")),
-                    b -> openScreen(new SettingsScreen())).bounds(width / 2 - 60, height - 30, 120, 20).build());
-        }
-
-        @Override
-        public boolean isPauseScreen() {
-            return false;
-        }
     }
 
     /** Liste: für jedes Item "sofort" oder "2x drücken" wählen. */
@@ -3574,194 +3109,4 @@ public class TryCore implements ClientModInitializer {
         return server != null && server.ip.toLowerCase(Locale.ROOT).contains("trycity.net");
     }
 
-    private static String money(double value) {
-        NumberFormat f = NumberFormat.getNumberInstance(locale());
-        f.setMaximumFractionDigits(value < 1 ? 4 : 2);
-        return f.format(value);
-    }
-
-    /** Lädt die Shop-Verkaufspreise. Neue Preise gibt es um 0 und 12 Uhr (deutsche Zeit). */
-    /** Verkaufte Menge im Server-Shop in den letzten 24 Stunden, je Item einzeln geladen. */
-    private static final class Sales {
-        private record Sold(long amount, List<Prices.Point> points, long loadedAt) {}
-
-        private static final HttpClient HTTP = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10)).build();
-        private static final Map<String, Sold> cache = new java.util.concurrent.ConcurrentHashMap<>();
-        private static final Map<String, Long> tried = new HashMap<>();
-        private static volatile boolean loading = false;
-        private static String waiting = "";
-        private static long waitingSince;
-
-        static String text(String id) {
-            Sold sold = cache.get(id);
-            long now = System.currentTimeMillis();
-            if (sold == null || sold.loadedAt() < Prices.lastUpdateTime()) load(id, now);
-            if (sold != null) return String.format(locale(), "%,d", sold.amount());
-            return !loading && tried.containsKey(id) ? "–" : t("lädt...", "loading...");
-        }
-
-        /** Längerer Verlauf für das Buch. */
-        static List<Prices.Point> all(String id, List<Prices.Point> own) {
-            Sold sold = cache.get(id);
-            return sold != null ? sold.points() : own;
-        }
-
-        /** Preise der letzten 24 Stunden: drei Runden (vor 24 h, vor 12 h, jetzt). */
-        static List<Prices.Point> day(String id, List<Prices.Point> own) {
-            Sold sold = cache.get(id);
-            // Bis die Webseite geantwortet hat: der selbst gemerkte Verlauf
-            List<Prices.Point> all = sold != null ? sold.points() : own;
-            return all.subList(Math.max(0, all.size() - 3), all.size());
-        }
-
-        private static void load(String id, long now) {
-            // Erst laden, wenn die Maus kurz auf dem Item bleibt
-            if (!id.equals(waiting)) {
-                waiting = id;
-                waitingSince = now;
-            }
-            if (loading || !id.startsWith("minecraft:") || now - waitingSince < 300
-                    || now - tried.getOrDefault(id, 0L) < 5 * 60_000) return;
-            loading = true;
-            tried.put(id, now);
-            String material = id.substring("minecraft:".length()).toUpperCase(Locale.ROOT);
-            HttpRequest request = HttpRequest.newBuilder(
-                            URI.create("https://trycity.net/api/items/" + material + "?range=all"))
-                    .header("User-Agent", "TryCore/0.45.0 (Minecraft-Mod)")
-                    .timeout(Duration.ofSeconds(20)).build();
-            HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                    .thenAccept(response -> {
-                        if (response.statusCode() != 200) {
-                            throw new IllegalStateException("HTTP " + response.statusCode());
-                        }
-                        // Ein Eintrag je Preisrunde (12 h): die letzten zwei sind 24 Stunden
-                        var history = JsonParser.parseString(response.body()).getAsJsonObject()
-                                .getAsJsonArray("history");
-                        long sum = 0;
-                        for (int i = Math.max(0, history.size() - 2); i < history.size(); i++) {
-                            sum += history.get(i).getAsJsonObject().get("sold").getAsLong();
-                        }
-                        List<Prices.Point> points = new ArrayList<>();
-                        DateTimeFormatter format = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-                        for (int i = Math.max(0, history.size() - 9); i < history.size(); i++) {
-                            JsonObject round = history.get(i).getAsJsonObject();
-                            long time = java.time.LocalDateTime.parse(round.get("ts").getAsString(), format)
-                                    .atZone(ZoneId.of("Europe/Berlin")).toInstant().toEpochMilli();
-                            points.add(new Prices.Point(time, round.get("price").getAsDouble()));
-                        }
-                        cache.put(id, new Sold(sum, List.copyOf(points), System.currentTimeMillis()));
-                    })
-                    .whenComplete((ok, error) -> {
-                        if (error != null) System.err.println("[TryCore] Verkäufe nicht geladen: " + error.getMessage());
-                        loading = false;
-                    });
-        }
-    }
-
-    public static final class Prices {
-        public record Price(double now, double previous) {}
-        /** Preis einer Preisrunde (Zeit in Millisekunden). */
-        public record Point(long time, double price) {}
-
-        public static List<Point> history(String id) {
-            return history.getOrDefault(id, List.of());
-        }
-
-        private static final URI API = URI.create("https://trycity.net/api/items");
-        private static final HttpClient HTTP = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10)).build();
-        private static volatile Map<String, Price> prices = Map.of();
-        private static volatile long loadedAt = 0;
-        private static volatile Map<String, List<Point>> history = loadHistory();
-        private static volatile boolean loading = false;
-        private static long lastTry = 0;
-
-        public static Price get(String id) {
-            return prices.get(id);
-        }
-
-        /** Wird nur vom Client-Thread aufgerufen. */
-        static void refreshIfNeeded() {
-            long now = System.currentTimeMillis();
-            // Höchstens ein Versuch alle 15 Minuten
-            if (loading || now - lastTry < 15 * 60_000 || loadedAt >= lastUpdateTime()) return;
-            loading = true;
-            lastTry = now;
-            HttpRequest request = HttpRequest.newBuilder(API)
-                    .header("User-Agent", "TryCore/0.45.0 (Minecraft-Mod)")
-                    .timeout(Duration.ofSeconds(20)).build();
-            HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                    .thenAccept(response -> {
-                        if (response.statusCode() != 200) {
-                            throw new IllegalStateException("HTTP " + response.statusCode());
-                        }
-                        Map<String, Price> result = parse(response.body());
-                        if (result.isEmpty()) throw new IllegalStateException("Keine Preise erhalten");
-                        // Noch die alten Preise: in 15 Minuten erneut fragen
-                        if (result.equals(prices)) return;
-                        prices = result;
-                        loadedAt = now;
-                        record(result, lastUpdateTime());
-                    })
-                    .whenComplete((ok, error) -> {
-                        if (error != null) System.err.println("[TryCore] Preise nicht geladen: " + error.getMessage());
-                        loading = false;
-                    });
-        }
-
-        /** Merkt sich die letzten 14 Preisrunden (7 Tage). */
-        private static void record(Map<String, Price> result, long round) {
-            Map<String, List<Point>> next = new HashMap<>(history);
-            result.forEach((id, price) -> {
-                List<Point> list = new ArrayList<>(next.getOrDefault(id, List.of()));
-                list.removeIf(point -> point.time() >= round);
-                if (list.isEmpty()) list.add(new Point(round - 12 * 3_600_000L, price.previous()));
-                list.add(new Point(round, price.now()));
-                while (list.size() > 14) list.removeFirst();
-                next.put(id, List.copyOf(list));
-            });
-            history = next;
-            try {
-                Files.writeString(historyFile(), new Gson().toJson(next));
-                Backup.save(historyFile(), Backup.FOLDER);
-            } catch (IOException e) {
-                System.err.println("[TryCore] Verlauf nicht gespeichert: " + e.getMessage());
-            }
-        }
-
-        private static Path historyFile() {
-            return FabricLoader.getInstance().getConfigDir().resolve("trycore-history.json");
-        }
-
-        private static Map<String, List<Point>> loadHistory() {
-            try {
-                if (Files.exists(historyFile())) {
-                    Map<String, List<Point>> saved = new Gson().fromJson(Files.readString(historyFile()),
-                            new TypeToken<Map<String, List<Point>>>() {}.getType());
-                    if (saved != null) return saved;
-                }
-            } catch (IOException | RuntimeException e) {
-                System.err.println("[TryCore] Verlauf nicht gelesen: " + e.getMessage());
-            }
-            return Map.of();
-        }
-
-        /** Letzte Preisrunde, mit 2 Minuten Puffer für die Neuberechnung. */
-        private static long lastUpdateTime() {
-            ZonedDateTime t = ZonedDateTime.now(ZoneId.of("Europe/Berlin")).minusMinutes(2);
-            return t.withHour(t.getHour() < 12 ? 0 : 12).withMinute(2).withSecond(0).withNano(0)
-                    .toInstant().toEpochMilli();
-        }
-
-        private static Map<String, Price> parse(String json) {
-            Map<String, Price> result = new HashMap<>();
-            for (JsonElement e : JsonParser.parseString(json).getAsJsonObject().getAsJsonArray("items")) {
-                JsonObject o = e.getAsJsonObject();
-                result.put("minecraft:" + o.get("material").getAsString().toLowerCase(Locale.ROOT),
-                        new Price(o.get("price").getAsDouble(), o.get("previous").getAsDouble()));
-            }
-            return result;
-        }
-    }
 }

@@ -118,7 +118,7 @@ final class Sold {
     }
 
     private static double price(String id) {
-        TryCore.Prices.Price price = TryCore.Prices.get(id);
+        Prices.Price price = Prices.get(id);
         return price == null ? 0 : price.now();
     }
 

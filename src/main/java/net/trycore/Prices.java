@@ -15,7 +15,10 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/** Lädt die Shop-Verkaufspreise. Neue Preise gibt es um 0 und 12 Uhr (deutsche Zeit). */
+/**
+ * Lädt die Shop-Verkaufspreise. Neue Preise gibt es um 0 und 12 Uhr (deutsche Zeit). Sie werden nirgends
+ * angezeigt, sondern teilen nur das Geld auf, wenn bei /sell mehrere Sorten auf einmal weggehen.
+ */
 public final class Prices {
     public record Price(double now, double previous) {}
 
@@ -39,7 +42,7 @@ public final class Prices {
         loading = true;
         lastTry = now;
         HttpRequest request = HttpRequest.newBuilder(API)
-                .header("User-Agent", "TryCore/0.2.0 (Minecraft-Mod)")
+                .header("User-Agent", "TryCore (Minecraft-Mod)")
                 .timeout(Duration.ofSeconds(20)).build();
         HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
                 .thenAccept(response -> {
@@ -48,6 +51,8 @@ public final class Prices {
                     }
                     Map<String, Price> result = parse(response.body());
                     if (result.isEmpty()) throw new IllegalStateException("Keine Preise erhalten");
+                    // Noch die alten Preise: in 15 Minuten erneut fragen
+                    if (result.equals(prices)) return;
                     prices = result;
                     loadedAt = now;
                 })

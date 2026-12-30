@@ -3,7 +3,7 @@
   "id": "trycore",
   "version": "${version}",
   "name": "TryCore",
-  "description": "Client-Mod für trycity.net: Nachrichten-Fenster und Preis-Tooltips.",
+  "description": "Client-Mod für trycity.net: Nachrichten, PvP-Helfer und Verkaufs-Tracker.",
   "environment": "client",
   "entrypoints": { "client": ["net.trycore.TryCore"] },
   "mixins": ["trycore.mixins.json"],

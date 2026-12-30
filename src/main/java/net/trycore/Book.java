@@ -36,17 +36,11 @@ final class Book {
         boolean german = true;
         int tab;
         String player = "Spieler";
-        // Preise
-        boolean priceWindow, sold24, history;
-        int priceSize = 100;
-        String chartItem = "", chartName = "", chartPrice = "";
-        double[] chart = new double[0];
         // Handel
-        boolean inventoryValue, alarms, tracker, payConfirm;
+        boolean tracker, payConfirm;
         String payLimit = "500k";
         List<Line> soldToday = new ArrayList<>();
         String soldSum = "$0";
-        List<Line> targets = new ArrayList<>();
         double goalPart;
         String goalText = "";
         // PvP
@@ -101,7 +95,6 @@ final class Book {
     }
 
     static final int[] SWATCHES = {0x2E86FF, 0x8C2A35, 0x2F9D55, 0xA855F7, 0xE6A23C, 0xE0559A, 0x35C4C4};
-    static final String[] TREASURES = {"diamond", "emerald", "gold_ingot", "iron_ingot", "redstone", "lapis_lazuli"};
     private static final int BX = 84, BY = 8, BW = 492, PX = 96, PY = 18, PW = 468, PH = 322;
     private static final int MID = PX + PW / 2, LX = PX + 18, RX = MID + 18, CW = PW / 2 - 36;
     private static final int LC = PX + PW / 4, RC = MID + PW / 4;
@@ -113,8 +106,9 @@ final class Book {
     private static final int[] TAB_COLOURS = {0xFF7D8F5A, 0xFF3F7D63, 0xFF9C2F2A, 0xFF4A6A8F, 0xFF7A6A55,
             0xFF6E5187, 0xFFB08A3E, 0xFF8C5A36, 0xFF5D6B6B, 0xFF8A5E2C, 0xFF2F6E68, 0xFF5B63C4, 0xFF7A2E2E};
 
-    /** Reihenfolge der Lesezeichen: Geld, Kampf, Chat, Werkzeuge, Sonstiges. Die Zahlen sind die Seiten-Nummern. */
-    private static final int[] ORDER = {0, 1, 7, 6, 2, 12, 3, 8, 10, 9, 5, 4, 11};
+    /** Reihenfolge der Lesezeichen: Geld, Kampf, Chat, Werkzeuge, Sonstiges. Die Zahlen sind die
+     * Seiten-Nummern. Die 0 (Preise) ist zur Zeit frei. */
+    private static final int[] ORDER = {1, 7, 6, 2, 12, 3, 8, 10, 9, 5, 4, 11};
 
     private final Canvas c;
     private final Data d;
@@ -138,7 +132,6 @@ final class Book {
         c.background();
         tabs();
         switch (d.tab) {
-            case 1 -> trade();
             case 2 -> pvp();
             case 3 -> chat();
             case 4 -> general();
@@ -150,7 +143,7 @@ final class Book {
             case 10 -> calc();
             case 11 -> discord();
             case 12 -> fights();
-            default -> prices();
+            default -> trade();
         }
         int page = 0;
         while (page < ORDER.length - 1 && ORDER[page] != d.tab) page++;
@@ -201,112 +194,33 @@ final class Book {
 
     // ---------- Seiten ----------
 
-    private void prices() {
-        banners(t("Preise", "Prices"), "emerald", t("Fenster", "Window"), "painting");
-        big("diamond", LC - 48, PY + 60, 24);
-        row(LX, 0, "oak_sign", t("Preisfenster", "Price window"), t("Neben dem Inventar", "Next to inventory"),
-                "priceWindow", t("Sell-Preis, Verkäufe und Preisverlauf.", "Sell price, sales and history."));
-        seal(LX, 0, d.priceWindow);
-        row(LX, 1, "gold_ingot", t("Verkauft 24 h", "Sold 24 h"), t("Zeile im Fenster", "Line in window"),
-                "sold24", t("Wie oft das Item verkauft wurde.", "How often the item was sold."));
-        seal(LX, 1, d.sold24);
-        tag(LX, 1, t("Verkauft 24 h", "Sold 24 h"), "24h", BROWN);
-        row(LX, 2, "clock_00", t("Letzte Preise", "Recent prices"), t("Mit Datum anzeigen", "Show with date"),
-                "history", t("Die drei letzten Preise mit Datum.", "The last three prices with date."));
-        seal(LX, 2, d.history);
-
-        row(RX, 0, "painting", t("Größe", "Size"), t("Preisfenster: ", "Window: ") + d.priceSize + " %",
-                "size:0", t("Klick: wieder 100 %", "Click: back to 100 %"));
-        int x = button(RX + CW, rowY(0) + 5, "+", "size:+", t("Größer", "Larger"));
-        button(x - 3, rowY(0) + 5, "-", "size:-", t("Kleiner", "Smaller"));
-        row(RX, 1, "compass_00", t("Position", "Position"), t("Fenster", "Window"),
-                "movePrice", t("Wohin das Preisfenster soll.", "Where the price window goes."));
-        x = button(RX + CW, rowY(1) + 5, t("Verschieben", "Move"), "movePrice", t("Fenster verschieben", "Move it"));
-        button(x - 3, rowY(1) + 5, t("Links", "Left"), "priceLeft", t("Wieder nach links", "Back to the left"));
-
-        panel(RX, PY + 128, 100, t("Preisverlauf", "Price history"), true);
-        if (!d.chartItem.isEmpty()) c.item(d.chartItem, RX + 8, PY + 138);
-        text(clip(d.chartName, 120), RX + 28, PY + 142, CREAM);
-        textRight(d.chartPrice, RX + CW - 8, PY + 142, GOOD);
-        for (int k = 0; k < 4; k++) fill(RX + 10, PY + 164 + k * 17, CW - 19, 1, 0xFF6E2C38);
-        if (d.chart.length < 2) {
-            center(RX + CW / 2, PY + 190, t("Noch keine Daten", "No data yet"), SAND);
-        } else {
-            double min = d.chart[0], max = d.chart[0];
-            for (double v : d.chart) {
-                min = Math.min(min, v);
-                max = Math.max(max, v);
-            }
-            int lastX = 0, lastY = 0;
-            for (int i = 0; i < d.chart.length; i++) {
-                int px = RX + 12 + i * (CW - 24) / (d.chart.length - 1);
-                int py = max == min ? PY + 190 : (int) Math.round(PY + 216 - (d.chart[i] - min) / (max - min) * 48);
-                if (i > 0) line(lastX, lastY, px, py, 0xFF4FD98A, 2);
-                lastX = px;
-                lastY = py;
-            }
-            for (int i = 0; i < d.chart.length; i++) {
-                int px = RX + 12 + i * (CW - 24) / (d.chart.length - 1);
-                int py = max == min ? PY + 190 : (int) Math.round(PY + 216 - (d.chart[i] - min) / (max - min) * 48);
-                fill(px - 1, py - 1, 4, 4, GOLD);
-            }
-        }
-        sticky(LC, PY + 170, t("Erst gucken,", "Look first,"), t("dann verkaufen!", "then sell!"));
-        stamp(LX + 100, PY + 236, "TRYCITY");
-        for (int k = 0; k < TREASURES.length; k++) {
-            over(LX + 6 + k * 30, PY + 270, 24, 24, "treasure:" + k, (String[]) null);
-            cut(LX + 6 + k * 30, PY + 270, 24, 24, 0xFFD9C494, 4);
-            item(TREASURES[k], LX + 10 + k * 30, PY + 274);
-        }
-        text(t("meine Schätze", "my treasures"), LX + 40, PY + 297, SOFT);
-        slip(RX + 20, PY + 252, t("Kurve hoch = gut!", "Line up = good!"), "emerald", 0xFFD9EFD2, 2.5f);
-        flower("dandelion", "gold_nugget");
-    }
-
     private void trade() {
         banners(t("Handel", "Trading"), "emerald", t("Heute", "Today"), "gold_ingot");
         big("emerald", LC - 48, PY + 70, 24);
-        row(LX, 0, "emerald", t("Inventarwert", "Inventory value"), t("Inventar und Kisten", "Inventory, chests"),
-                "inventoryValue", t("Zeigt, was alles beim Sell wert ist.", "Shows what everything is worth."));
-        seal(LX, 0, d.inventoryValue);
-        row(LX, 1, "bell", t("Preisalarm", "Price alert"), t("Bei Wunschpreis", "At target price"),
-                "alarms", t("Meldet sich, wenn der Sell-Preis", "Tells you when the sell price"),
-                t("dein Ziel erreicht.", "reaches your target."));
-        seal(LX, 1, d.alarms);
-        gear(LX, 1, "openAlarms");
-        tag(LX, 1, t("Preisalarm", "Price alert"), "!", 0xFFB0302A);
-        row(LX, 2, "name_tag", "Tracker", t("Heute mit /sell", "Today with /sell"),
+        row(LX, 0, "name_tag", "Tracker", t("Heute mit /sell", "Today with /sell"),
                 "tracker", t("Zeigt, was du heute verkauft hast.", "Shows what you sold today."));
-        seal(LX, 2, d.tracker);
-        button(LX + CW - 18, rowY(2) + 5, t("Verschieben", "Move"), "moveTracker", t("Tracker verschieben", "Move it"));
-        row(LX, 3, "diamond", t("Zahl-Bestätigung", "Pay confirm"), t("Bei großen /pay", "For big /pay"),
+        seal(LX, 0, d.tracker);
+        button(LX + CW - 18, rowY(0) + 5, t("Verschieben", "Move"), "moveTracker", t("Tracker verschieben", "Move it"));
+        row(LX, 1, "diamond", t("Zahl-Bestätigung", "Pay confirm"), t("Bei großen /pay", "For big /pay"),
                 "payLimit", t("Ab diesem Betrag /pay zweimal.", "From this amount send /pay twice."),
                 t("Klick zum Ändern.", "Click to change."));
-        button(LX + CW, rowY(3) + 5, d.payConfirm ? d.payLimit : t("Aus", "Off"), "payLimit",
+        button(LX + CW, rowY(1) + 5, d.payConfirm ? d.payLimit : t("Aus", "Off"), "payLimit",
                 t("Klick zum Ändern", "Click to change"));
 
-        panel(RX, PY + 54, 108, t("Heute verkauft", "Sold today"), true);
-        if (d.soldToday.isEmpty()) center(RX + CW / 2, PY + 90, t("Noch nichts", "Nothing yet"), SAND);
-        for (int k = 0; k < Math.min(4, d.soldToday.size()); k++) {
+        panel(RX, PY + 54, 168, t("Heute verkauft", "Sold today"), true);
+        if (d.soldToday.isEmpty()) center(RX + CW / 2, PY + 120, t("Noch nichts", "Nothing yet"), SAND);
+        for (int k = 0; k < Math.min(7, d.soldToday.size()); k++) {
             Line line = d.soldToday.get(k);
             c.item(line.icon(), RX + 8, PY + 64 + k * 20);
             text(clip(line.name(), CW - 44 - c.width(line.value())), RX + 28, PY + 68 + k * 20, CREAM);
             textRight(line.value(), RX + CW - 8, PY + 68 + k * 20, GOOD);
         }
-        fill(RX + 10, PY + 145, CW - 19, 1, GOLD);
-        entry(RX, PY + 149, t("Zusammen", "Total"), d.soldSum, GOLD, CREAM);
-        button(RX + CW - 8, PY + 163, t("Auf 0", "Reset"), "resetSales",
+        fill(RX + 10, PY + 205, CW - 19, 1, GOLD);
+        entry(RX, PY + 209, t("Zusammen", "Total"), d.soldSum, GOLD, CREAM);
+        button(RX + CW, PY + 225, t("Auf 0", "Reset"), "resetSales",
                 t("Zahlen von heute löschen", "Clear today's numbers"));
 
-        panel(RX, PY + 186, 50, t("Wunschpreise", "Target prices"), false);
-        over(RX, PY + 186, CW, 50, "openAlarms", t("Klick: Wunschpreise eintragen", "Click: enter prices"));
-        if (d.targets.isEmpty()) center(RX + CW / 2, PY + 207, t("Hier klicken zum Eintragen", "Click to add"), SOFT);
-        for (int k = 0; k < Math.min(2, d.targets.size()); k++) {
-            Line line = d.targets.get(k);
-            text(clip(line.name(), CW - 30 - c.width(line.value())), RX + 10, PY + 197 + k * 18, INK);
-            textRight(line.value(), RX + CW - 10, PY + 197 + k * 18, DARKGREEN);
-        }
-        sticky(LC, PY + 196, t("Vor dem /pay:", "Before /pay:"), t("Name prüfen!", "Check the name!"));
+        sticky(LC, PY + 164, t("Vor dem /pay:", "Before /pay:"), t("Name prüfen!", "Check the name!"));
         over(LX, PY + 244, CW, 20, "goal", t("Tagesziel: ", "Daily goal: ") + d.goalText,
                 t("Klick zum Ändern", "Click to change"));
         text(t("Ziel heute:", "Goal today:"), LX + 4, PY + 250, INK);
@@ -329,9 +243,8 @@ final class Book {
                 count = t("Totem-Zähler", "Totem count"), ring = t("Kreis & Totems", "Ring & totems"),
                 pop = t("Pop-Effekte", "Pop effects"), armor = t("Rüstungs-Warnung", "Armor warning"),
                 drop = t("Drop-Schutz", "Drop guard");
-        row(LX, 0, "netherite_sword", mode, t("Preise ausblenden", "Hide prices"), "pvpMode",
-                t("Blendet Preisfenster, Inventarwert", "Hides price window, value"),
-                t("und Verkaufs-Tracker aus.", "and sales tracker."));
+        row(LX, 0, "netherite_sword", mode, t("Tracker ausblenden", "Hide tracker"), "pvpMode",
+                t("Blendet den Verkaufs-Tracker aus.", "Hides the sales tracker."));
         seal(LX, 0, d.pvpMode);
         tag(LX, 0, mode, t("NEU", "NEW"), DARKGREEN);
         row(LX, 1, "totem_of_undying", lock, t("3 Sekunden fest", "Held for 3 s"), "totemLock",
@@ -1146,7 +1059,7 @@ final class Book {
         item(icon, x + 4, y + 4);
         text(clip(name, CW - 48), x + 32, y + 3, hover ? RED : INK);
         text(clip(sub, CW - 32 - subLimit(id)), x + 32, y + 15, SOFT);
-        if (i < (d.tab == 2 && x == LX ? 4 : d.tab == 2 || d.tab == 1 ? 3 : 2)) dots(x + 32, y + 29, CW - 32);
+        if (i < (d.tab == 2 && x == LX ? 4 : d.tab == 2 ? 3 : 2)) dots(x + 32, y + 29, CW - 32);
     }
 
     /** Platz, den die Knöpfe rechts neben der Beschreibung brauchen. */
@@ -1157,11 +1070,10 @@ final class Book {
             case "watchKeys" -> 46;
             case "watchTimer", "watchSize", "calcSize", "watchTone" -> 40;
             case "share" -> 88;
-            case "movePrice" -> 118;
             case "openColour" -> 66;
             case "openMessages", "openSearch", "openNotes", "openCommands", "openIgnore", "openReport",
                     "tracker" -> 62;
-            case "size:0", "book:0", "alarms", "moveTotems", "openRing", "openPop", "armorPercent", "openDrop",
+            case "book:0", "moveTotems", "openRing", "openPop", "armorPercent", "openDrop",
                     "moveEffects", "nextTone", "openWords", "openLook", "openLook2" -> 40;
             case "awayMinutes", "payLimit" -> 38;
             default -> 18;
