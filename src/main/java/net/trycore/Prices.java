@@ -1,5 +1,6 @@
 package net.trycore;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -12,6 +13,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -22,13 +24,18 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
  * Die Shop-Verkaufspreise von der offiziellen TryCity-Schnittstelle. Jeder Spieler trägt dafür seinen eigenen
  * API-Schlüssel ein. Der liegt in einer eigenen Datei (nicht in den Einstellungen, die man teilen kann), geht
- * nur an api.trycity.net und wird nirgends angezeigt. Neue Preise gibt es um 0 und 12 Uhr deutscher Zeit.
+ * nur an api.trycity.net und wird nirgends angezeigt.
+ *
+ * Alle Preise kommen alle 30 Minuten mit einer Abfrage und werden gespeichert, auch der Verlauf wird dabei
+ * mitgeschrieben. Nur was es dort nicht gibt (verkaufte Menge, Verlauf von früher), wird je Item geholt:
+ * höchstens einmal pro Preisrunde. Neue Preisrunden gibt es um 0 und 12 Uhr deutscher Zeit.
  */
 final class Prices {
     private Prices() {}
@@ -38,7 +45,14 @@ final class Prices {
     /** Preis einer Preisrunde (Zeit in Millisekunden). */
     record Point(long time, double price) {}
 
-    private record Detail(long sold, List<Point> history, long loadedAt) {}
+    /** Alles zu einem Item. detailAt: wann Menge und alter Verlauf geholt wurden, 0 = noch nie. */
+    private record Item(Price price, List<Point> history, long sold, long detailAt) {}
+
+    /** So steht es in der gespeicherten Datei. */
+    private static final class Saved {
+        long loadedAt;
+        Map<String, Item> items = new HashMap<>();
+    }
 
     enum State { MISSING, CHECKING, READY, WRONG, LOCKED, LIMIT, OFFLINE }
 
@@ -46,19 +60,27 @@ final class Prices {
     private static final ZoneId BERLIN = ZoneId.of("Europe/Berlin");
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
+    private static final long EVERY = 30 * 60_000, HALF_DAY = 12 * 3_600_000L;
+    private static final int KEEP = 14;            // 7 Tage, zwei Preisrunden am Tag
+
     private static volatile String key = readKey();
     private static volatile State state = key.isEmpty() ? State.MISSING : State.CHECKING;
-    private static volatile Map<String, Price> prices = Map.of();
+    private static final Map<String, Item> items = new ConcurrentHashMap<>();
     private static volatile long loadedAt;
     private static volatile boolean loading;
     private static volatile long pauseUntil;       // so lange will TryCity keine Abfragen
     private static volatile long nextTry;
+    private static volatile boolean unsaved;
+    private static long savedAt;
 
-    private static final Map<String, Detail> details = new ConcurrentHashMap<>();
     private static final Map<String, Long> tried = new HashMap<>();
     private static volatile boolean loadingDetail;
     private static String waiting = "";
     private static long waitingSince;
+
+    static {
+        if (!key.isEmpty() && read() && System.currentTimeMillis() - loadedAt < EVERY) state = State.READY;
+    }
 
     // ---------- Schlüssel ----------
 
@@ -76,21 +98,26 @@ final class Prices {
         if (!clean.matches("[\\x21-\\x7E]{12,300}") || clean.contains("://")) return false;
         store(clean);
         state = State.CHECKING;
-        refreshIfNeeded();
+        refresh();         // gleich prüfen, ob er geht
         return true;
     }
 
     static void removeKey() {
         store("");
         state = State.MISSING;
+        items.clear();
+        loadedAt = 0;
+        unsaved = false;
+        try {
+            Files.deleteIfExists(cacheFile());
+        } catch (IOException e) {
+            System.err.println("[TryCore] Gespeicherte Preise nicht gelöscht: " + e.getMessage());
+        }
     }
 
     private static void store(String value) {
         key = value;
-        prices = Map.of();
-        details.clear();
         tried.clear();
-        loadedAt = 0;
         nextTry = 0;
         pauseUntil = 0;
         loading = false;
@@ -119,42 +146,47 @@ final class Prices {
     // ---------- Preise ----------
 
     static Price get(String id) {
-        return prices.get(id);
+        Item item = items.get(id);
+        return item == null ? null : item.price();
     }
 
-    /**
-     * Die Preise der letzten Preisrunden (zwei am Tag), der neueste steht hinten. Lädt den Verlauf nach, wenn
-     * man kurz auf dem Item bleibt.
-     */
+    /** Die Preise der letzten Preisrunden (zwei am Tag), der neueste steht hinten. */
     static List<Point> history(String id, int rounds) {
-        load(id);
-        Detail detail = details.get(id);
-        List<Point> all;
-        if (detail != null && !detail.history().isEmpty()) {
-            all = detail.history();
-        } else {
-            Price price = prices.get(id);
-            if (price == null) return List.of();
-            long round = lastUpdateTime();
-            all = List.of(new Point(round - 12 * 3_600_000L, price.previous()), new Point(round, price.now()));
-        }
+        Item item = items.get(id);
+        if (item == null) return List.of();
+        if (item.detailAt() == 0 || gap(item.history())) load(id);
+        List<Point> all = item.history();
         return all.subList(Math.max(0, all.size() - rounds), all.size());
     }
 
     /** Verkaufte Menge im Server-Shop in den letzten 24 Stunden. */
     static String sold(String id) {
-        load(id);
-        Detail detail = details.get(id);
-        if (detail != null) return String.format(TryCore.locale(), "%,d", detail.sold());
+        Item item = items.get(id);
+        if (item == null) return "–";
+        if (item.detailAt() < lastUpdateTime()) load(id);
+        if (item.detailAt() > 0) return String.format(TryCore.locale(), "%,d", item.sold());
         return loadingDetail || !tried.containsKey(id) ? TryCore.t("lädt...", "loading...") : "–";
     }
 
     /** Wird nur vom Client-Thread aufgerufen. */
     static void refreshIfNeeded() {
         long now = System.currentTimeMillis();
-        if (blocked(now) || loading || now < nextTry || loadedAt >= lastUpdateTime()) return;
+        if (unsaved && now - savedAt > 20_000) {
+            savedAt = now;
+            CompletableFuture.runAsync(Prices::write);
+        }
+        if (blocked(now) || loading || now < nextTry) return;
+        if (now - loadedAt < EVERY && loadedAt >= lastUpdateTime()) return;
+        // Läuft Minecraft mehrmals, hat vielleicht ein anderes Fenster die Preise schon geholt
+        if (read() && now - loadedAt < EVERY && loadedAt >= lastUpdateTime()) return;
+        refresh();
+    }
+
+    /** Alle Preise mit einer Abfrage. */
+    private static void refresh() {
+        long now = System.currentTimeMillis();
         loading = true;
-        nextTry = now + 15 * 60_000;
+        nextTry = now + 5 * 60_000;
         ask("?prices=sell", json -> {
             Map<String, Price> result = new HashMap<>();
             for (JsonElement e : json.getAsJsonArray("items")) {
@@ -167,24 +199,45 @@ final class Prices {
                         new Price(price, previous));
             }
             if (result.isEmpty()) throw new IllegalStateException("Keine Preise erhalten");
-            // Noch die alten Preise: in 15 Minuten erneut fragen
-            if (result.equals(prices)) return;
-            prices = result;
+            long round = round();
+            items.keySet().retainAll(result.keySet());
+            result.forEach((id, price) -> items.compute(id, (i, old) -> old == null
+                    ? new Item(price, remember(List.of(), price, round), 0, 0)
+                    : new Item(price, remember(old.history(), price, round), old.sold(), old.detailAt())));
             loadedAt = now;
+            unsaved = false;
+            write();
         }, () -> loading = false);
     }
 
+    /** Hängt den Preis dieser Preisrunde an den Verlauf. */
+    private static List<Point> remember(List<Point> history, Price price, long round) {
+        List<Point> next = new ArrayList<>(history);
+        next.removeIf(point -> point.time() >= round);
+        if (next.isEmpty()) next.add(new Point(round - HALF_DAY, price.previous()));
+        next.add(new Point(round, price.now()));
+        while (next.size() > KEEP) next.removeFirst();
+        return List.copyOf(next);
+    }
+
+    /** Fehlen Preisrunden, weil das Spiel länger aus war? (Bei der Zeitumstellung sind es 13 Stunden.) */
+    private static boolean gap(List<Point> history) {
+        for (int i = 1; i < history.size(); i++) {
+            if (history.get(i).time() - history.get(i - 1).time() > HALF_DAY + 2 * 3_600_000L) return true;
+        }
+        return false;
+    }
+
+    /** Menge und älterer Verlauf von einem Item. */
     private static void load(String id) {
         long now = System.currentTimeMillis();
-        Detail detail = details.get(id);
-        if (detail != null && detail.loadedAt() >= lastUpdateTime()) return;
         // Erst laden, wenn die Maus kurz auf dem Item bleibt
         if (!id.equals(waiting)) {
             waiting = id;
             waitingSince = now;
         }
-        if (blocked(now) || loadingDetail || !prices.containsKey(id) || now - waitingSince < 300
-                || now - tried.getOrDefault(id, 0L) < 5 * 60_000) return;
+        if (blocked(now) || loadingDetail || now - waitingSince < 300
+                || now - tried.getOrDefault(id, 0L) < 10 * 60_000) return;
         loadingDetail = true;
         tried.put(id, now);
         ask("/" + id.substring("minecraft:".length()).toUpperCase(Locale.ROOT) + "?days=7", json -> {
@@ -199,8 +252,53 @@ final class Prices {
                 points.add(new Point(LocalDateTime.parse(round.get("time").getAsString(), format)
                         .atZone(BERLIN).toInstant().toEpochMilli(), round.get("price").getAsDouble()));
             }
-            details.put(id, new Detail(sold, List.copyOf(points), now));
+            List<Point> last = List.copyOf(points.subList(Math.max(0, points.size() - KEEP), points.size()));
+            long amount = sold;
+            items.computeIfPresent(id, (i, old) ->
+                    new Item(old.price(), last.isEmpty() ? old.history() : last, amount, now));
+            unsaved = true;
         }, () -> loadingDetail = false);
+    }
+
+    // ---------- Speicher ----------
+
+    private static Path cacheFile() {
+        return FabricLoader.getInstance().getConfigDir().resolve("trycore-prices.json");
+    }
+
+    /** Übernimmt die gespeicherten Preise, wenn sie neuer sind. */
+    private static boolean read() {
+        try {
+            if (!Files.exists(cacheFile())) return false;
+            Saved saved = new Gson().fromJson(Files.readString(cacheFile()), Saved.class);
+            if (saved == null || saved.items == null || saved.loadedAt <= loadedAt
+                    || saved.loadedAt > System.currentTimeMillis()) return false;
+            items.keySet().retainAll(saved.items.keySet());
+            saved.items.forEach((id, item) -> {
+                if (item != null && item.price() != null && item.history() != null) items.put(id, item);
+            });
+            loadedAt = saved.loadedAt;
+            return true;
+        } catch (IOException | RuntimeException e) {
+            System.err.println("[TryCore] Gespeicherte Preise nicht gelesen: " + e.getMessage());
+            return false;
+        }
+    }
+
+    private static synchronized void write() {
+        if (key.isEmpty()) return;
+        unsaved = false;
+        Saved saved = new Saved();
+        saved.loadedAt = loadedAt;
+        saved.items.putAll(items);
+        try {
+            // Erst daneben schreiben, dann tauschen: so ist die Datei nie halb fertig
+            Path part = cacheFile().resolveSibling("trycore-prices-" + ProcessHandle.current().pid() + ".tmp");
+            Files.writeString(part, new Gson().toJson(saved));
+            Files.move(part, cacheFile(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            System.err.println("[TryCore] Preise nicht gespeichert: " + e.getMessage());
+        }
     }
 
     // ---------- Abfrage ----------
@@ -225,7 +323,7 @@ final class Prices {
             if (!used.equals(key)) return;
             try {
                 if (error != null) {
-                    failed(State.OFFLINE, 60, error.getMessage());
+                    failed(State.OFFLINE, 5 * 60, error.getMessage());
                 } else if (response.statusCode() == 200) {
                     use.accept(JsonParser.parseString(response.body()).getAsJsonObject());
                     state = State.READY;
@@ -233,7 +331,7 @@ final class Prices {
                     refused(response);
                 }
             } catch (RuntimeException e) {
-                failed(State.OFFLINE, 60, e.getMessage());
+                failed(State.OFFLINE, 5 * 60, e.getMessage());
             } finally {
                 done.run();
             }
@@ -259,15 +357,19 @@ final class Prices {
         } else if (response.statusCode() == 429) {
             failed(State.LIMIT, wait, message);
         } else {
-            failed(State.OFFLINE, Math.max(60, wait), message);
+            failed(State.OFFLINE, Math.max(5 * 60, wait), message);
         }
     }
 
     private static void failed(State next, long seconds, String message) {
         state = next;
         pauseUntil = System.currentTimeMillis() + seconds * 1000;
-        nextTry = Math.min(nextTry, pauseUntil);
         System.err.println("[TryCore] Preise nicht geladen: " + message);
+    }
+
+    /** Beginn der Preisrunde, die gerade gilt: 0 oder 12 Uhr. */
+    private static long round() {
+        return lastUpdateTime() - 2 * 60_000;
     }
 
     /** Letzte Preisrunde, mit 2 Minuten Puffer für die Neuberechnung. */
